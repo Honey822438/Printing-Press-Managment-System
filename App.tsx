@@ -221,12 +221,14 @@ const App: React.FC = () => {
     const fileName = `PrintBoss_MasterReport_${new Date().getMonth() + 1}_${new Date().getFullYear()}`;
 
     const primaryColor = [2, 6, 23];
-    const margin = 20;
+    const margin = 15;
     let y = 30;
 
+    // Header Background
     doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
     doc.rect(0, 0, 210, 50, 'F');
     
+    // Title
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(26);
@@ -236,6 +238,7 @@ const App: React.FC = () => {
     doc.setTextColor(165, 180, 252);
     doc.text('WORKFORCE MANAGEMENT SYSTEM • ENTERPRISE v5', margin, 32);
 
+    // Meta Info
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(9);
     doc.text(`DATE GENERATED: ${dateStr}`, 140, 25);
@@ -243,66 +246,68 @@ const App: React.FC = () => {
 
     y = 65;
     
+    // Detailed Financial Summary Box (As requested)
     doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
     doc.setFontSize(14);
     doc.setFont('helvetica', 'bold');
-    doc.text('MONTHLY FINANCIAL BREAKDOWN', margin, y);
-    y += 10;
+    doc.text('MONTHLY SETTLEMENT OVERVIEW', margin, y);
+    y += 8;
     
     doc.setFillColor(248, 250, 252); 
-    doc.roundedRect(margin, y, 170, 45, 3, 3, 'F');
+    doc.roundedRect(margin, y, 180, 48, 3, 3, 'F');
+    
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139); 
-    
-    doc.text('BASIC SHIFT TOTAL', margin + 5, y + 10);
-    doc.text('OVERTIME PAY TOTAL', margin + 55, y + 10);
-    doc.text('TOTAL OT HOURS', margin + 105, y + 10);
-    doc.text('TEA BENEFITS', margin + 145, y + 10);
+    doc.text('BASIC SALARY (SHIFT)', margin + 10, y + 10);
+    doc.text('OVERTIME PAY', margin + 55, y + 10);
+    doc.text('TOTAL OT HOURS', margin + 100, y + 10);
+    doc.text('TEA BENEFITS', margin + 140, y + 10);
 
-    doc.text('TOTAL ADVANCES', margin + 5, y + 28);
-    doc.text('NET PAYROLL LIQUIDITY', margin + 55, y + 28);
-    doc.text('TOTAL GROSS LIABILTY', margin + 105, y + 28);
+    doc.text('TOTAL GROSS', margin + 10, y + 30);
+    doc.text('TOTAL ADVANCES', margin + 55, y + 30);
+    doc.text('NET PAYROLL TOTAL', margin + 100, y + 30);
     
     doc.setFontSize(10);
     doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalBasicPay).toLocaleString()}`, margin + 5, y + 18);
+    doc.text(`Rs. ${Math.round(dashboardMetrics.totalBasicPay).toLocaleString()}`, margin + 10, y + 18);
     doc.text(`Rs. ${Math.round(dashboardMetrics.totalOTPay).toLocaleString()}`, margin + 55, y + 18);
-    doc.text(`${dashboardMetrics.totalOT.toFixed(1)} h`, margin + 105, y + 18);
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalTeaBenefits).toLocaleString()}`, margin + 145, y + 18);
+    doc.text(`${dashboardMetrics.totalOT.toFixed(1)} h`, margin + 100, y + 18);
+    doc.text(`Rs. ${Math.round(dashboardMetrics.totalTeaBenefits).toLocaleString()}`, margin + 140, y + 18);
 
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalAdvances).toLocaleString()}`, margin + 5, y + 36);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(16, 185, 129); 
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross - dashboardMetrics.totalAdvances).toLocaleString()}`, margin + 55, y + 36);
-    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross).toLocaleString()}`, margin + 105, y + 36);
+    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross).toLocaleString()}`, margin + 10, y + 38);
+    doc.setTextColor(225, 29, 72); // Rose
+    doc.text(`Rs. ${Math.round(dashboardMetrics.totalAdvances).toLocaleString()}`, margin + 55, y + 38);
+    doc.setTextColor(16, 185, 129); // Emerald
+    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross - dashboardMetrics.totalAdvances).toLocaleString()}`, margin + 100, y + 38);
 
-    y += 60;
+    y += 65;
 
+    // Table with individual OT Hours column
     doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
     doc.setFontSize(12);
-    doc.text('EMPLOYEE SETTLEMENT DETAILS', margin, y);
-    y += 8;
+    doc.text('INDIVIDUAL PERSONNEL LEDGER', margin, y);
+    y += 6;
 
     const tableHeaderY = y;
     doc.setFillColor(241, 245, 249);
-    doc.rect(margin, tableHeaderY, 170, 10, 'F');
+    doc.rect(margin, tableHeaderY, 180, 10, 'F');
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
-    doc.text('STAFF NAME', margin + 5, tableHeaderY + 7);
+    doc.text('STAFF MEMBER', margin + 5, tableHeaderY + 7);
     doc.text('ROLE', margin + 45, tableHeaderY + 7);
-    doc.text('BASIC', margin + 75, tableHeaderY + 7);
+    doc.text('OT HOURS', margin + 75, tableHeaderY + 7); // Added as requested
     doc.text('OT PAY', margin + 100, tableHeaderY + 7);
-    doc.text('ADVANCE', margin + 125, tableHeaderY + 7);
-    doc.text('NET PAYOUT', margin + 150, tableHeaderY + 7);
+    doc.text('GROSS', margin + 125, tableHeaderY + 7);
+    doc.text('ADVANCE', margin + 150, tableHeaderY + 7);
+    doc.text('NET', margin + 170, tableHeaderY + 7);
 
     y += 18;
 
     employees.forEach((emp) => {
       const s = payrollStats[emp.id];
       const gross = Math.round(s.basicPay + s.otBonus + s.teaBenefits);
-      const basic = Math.round(s.basicPay);
-      const ot = Math.round(s.otBonus);
+      const otPay = Math.round(s.otBonus);
       const adv = Math.round(s.advancesTotal);
       const net = gross - adv;
 
@@ -311,27 +316,33 @@ const App: React.FC = () => {
         y = 30;
       }
 
+      doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(15, 23, 42);
       doc.text(emp.name.toUpperCase(), margin + 5, y);
+      
+      doc.setFont('helvetica', 'normal');
       doc.setFontSize(7);
-      doc.setTextColor(148, 163, 184);
+      doc.setTextColor(100, 116, 139);
       doc.text(emp.role, margin + 45, y);
+      
       doc.setFontSize(8);
       doc.setTextColor(51, 65, 85);
-      doc.text(basic.toLocaleString(), margin + 75, y);
-      doc.text(ot.toLocaleString(), margin + 100, y);
-      doc.setTextColor(225, 29, 72); 
-      doc.text(`(${adv.toLocaleString()})`, margin + 125, y);
-      doc.setTextColor(15, 23, 42);
+      doc.text(`${s.totalOT.toFixed(1)} h`, margin + 75, y); // Showing individual OT hours
+      doc.text(otPay.toLocaleString(), margin + 100, y);
+      doc.text(gross.toLocaleString(), margin + 125, y);
+      doc.setTextColor(225, 29, 72);
+      doc.text(`(${adv.toLocaleString()})`, margin + 150, y);
+      
+      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
       doc.setFont('helvetica', 'bold');
-      doc.text(net.toLocaleString(), margin + 150, y);
+      doc.text(net.toLocaleString(), margin + 170, y);
       doc.setFont('helvetica', 'normal');
 
       doc.setDrawColor(241, 245, 249);
-      doc.line(margin, y + 4, margin + 170, y + 4);
+      doc.line(margin, y + 4, margin + 180, y + 4);
 
-      y += 12;
+      y += 11;
     });
 
     y += 20;
@@ -341,11 +352,11 @@ const App: React.FC = () => {
     }
     doc.setDrawColor(203, 213, 225);
     doc.line(margin, y, margin + 50, y);
-    doc.line(140, y, 190, y);
+    doc.line(130, y, 180, y);
     doc.setFontSize(8);
     doc.setTextColor(148, 163, 184);
-    doc.text('AUTHORIZED SIGNATORY', margin, y + 5);
-    doc.text('ACCOUNTANT APPROVAL', 140, y + 5);
+    doc.text('ADMINISTRATIVE SIGNATURE', margin, y + 5);
+    doc.text('FINANCE DEPT. VERIFICATION', 130, y + 5);
 
     doc.save(`${fileName}.pdf`);
   };
@@ -364,6 +375,7 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex bg-[#fafbfc] text-slate-900 selection:bg-indigo-600 selection:text-white">
+      {/* Sidebar */}
       <aside className="w-80 bg-[#020617] text-white flex flex-col sticky top-0 h-screen shadow-[10px_0_40px_rgba(0,0,0,0.1)] z-50">
         <div className="p-10">
           <div className="flex items-center gap-4 mb-16 group cursor-pointer">
