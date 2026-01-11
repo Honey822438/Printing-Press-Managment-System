@@ -344,6 +344,17 @@ const App: React.FC = () => {
     setIsSidebarOpen(false);
   };
 
+  // Helper to get display name for headers
+  const getTabLabel = (tab: string) => {
+    switch(tab) {
+      case 'dashboard': return 'Summary';
+      case 'attendance': return 'Attendance';
+      case 'employees': return 'Employee';
+      case 'salary': return 'Settlements';
+      default: return tab;
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-[#fafbfc] text-slate-900 selection:bg-indigo-600 selection:text-white">
       
@@ -384,8 +395,8 @@ const App: React.FC = () => {
           
           <nav className="space-y-3">
             <NavItem active={activeTab === 'dashboard'} icon={<LayoutDashboard size={18} />} label="Summary" onClick={() => handleTabChange('dashboard')} />
-            <NavItem active={activeTab === 'attendance'} icon={<Timer size={18} />} label="Daily Ledger" onClick={() => handleTabChange('attendance')} />
-            <NavItem active={activeTab === 'employees'} icon={<UserCheck size={18} />} label="Workforce" onClick={() => handleTabChange('employees')} />
+            <NavItem active={activeTab === 'attendance'} icon={<Timer size={18} />} label="Attendance" onClick={() => handleTabChange('attendance')} />
+            <NavItem active={activeTab === 'employees'} icon={<UserCheck size={18} />} label="Employee" onClick={() => handleTabChange('employees')} />
             <NavItem active={activeTab === 'salary'} icon={<Wallet size={18} />} label="Settlements" onClick={() => handleTabChange('salary')} />
           </nav>
         </div>
@@ -423,7 +434,7 @@ const App: React.FC = () => {
                <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)] animate-pulse"></div>
                <p className="text-[9px] sm:text-[10px] text-slate-400 font-black uppercase tracking-[0.4em]">Live Activity • {getDateKey()}</p>
             </div>
-            <h2 className="text-4xl sm:text-5xl font-black tracking-tighter text-[#0f172a] capitalize leading-[0.9]">{activeTab}</h2>
+            <h2 className="text-4xl sm:text-5xl font-black tracking-tighter text-[#0f172a] capitalize leading-[0.9]">{getTabLabel(activeTab)}</h2>
           </div>
           
           <div className="w-full sm:w-auto flex items-center gap-4">
@@ -532,7 +543,7 @@ const App: React.FC = () => {
                   />
                 </div>
               ))}
-              {employees.length === 0 && <div className="col-span-full py-32 sm:py-48 text-center"><Users size={64} className="mx-auto text-slate-200 mb-6" /><p className="font-black uppercase tracking-[0.4em] text-xs text-slate-300">Workforce Registry Empty</p></div>}
+              {employees.length === 0 && <div className="col-span-full py-32 sm:py-48 text-center"><Users size={64} className="mx-auto text-slate-200 mb-6" /><p className="font-black uppercase tracking-[0.4em] text-xs text-slate-300">Personnel Registry Empty</p></div>}
             </div>
           )}
 
@@ -695,7 +706,6 @@ const App: React.FC = () => {
                   <div className="absolute top-0 left-0 w-full h-2.5 bg-rose-600"></div>
                   <button onClick={() => setShowAdvanceModal(null)} className="absolute top-8 right-8 text-slate-300 hover:text-slate-900 bg-slate-100 p-2 rounded-xl"><X size={20} /></button>
                   <div className="bg-rose-50 w-20 h-20 sm:w-24 sm:h-24 rounded-[30px] sm:rounded-[36px] flex items-center justify-center text-rose-600 mb-8 sm:mb-10 border border-rose-100">
-                    {/* Fixed size prop to remove non-existent 'sm:size' causing TypeScript error */}
                     <Banknote size={36} />
                   </div>
                   <h3 className="text-3xl sm:text-4xl font-black mb-4 tracking-tighter uppercase text-slate-900 leading-none">Issue Cash<br/><span className="text-rose-600">Advance</span></h3>
