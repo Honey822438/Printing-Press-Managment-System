@@ -34,8 +34,12 @@ import {
   Wallet,
   UserCheck,
   ChevronDown,
-  ArrowRight,
-  Menu
+  Menu,
+  Sun,
+  Moon,
+  Sparkles,
+  Coffee,
+  CheckCircle2
 } from 'lucide-react';
 
 const App: React.FC = () => {
@@ -47,9 +51,9 @@ const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'attendance' | 'employees' | 'salary'>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('theme') === 'dark');
   
   const [selectedDate, setSelectedDate] = useState<string>(getDateKey());
-  const [selectedEmployeeHistory, setSelectedEmployeeHistory] = useState<string | null>(null);
   
   const [showAddForm, setShowAddForm] = useState(false);
   const [showAdvanceModal, setShowAdvanceModal] = useState<{empId: string} | null>(null);
@@ -60,9 +64,20 @@ const App: React.FC = () => {
     name: '',
     role: '',
     baseSalary: 30000,
+    teaAllowance: 300
   });
 
   const [needsFinalization, setNeedsFinalization] = useState(false);
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('theme', 'light');
+    }
+  }, [isDarkMode]);
 
   useEffect(() => {
     const initApp = async () => {
@@ -99,7 +114,7 @@ const App: React.FC = () => {
     initApp();
   }, []);
 
-  const handleSaveDailyRecord = async (employeeId: string, entryTime: string, exitTime: string, teaTaken: boolean) => {
+  const handleSaveDailyRecord = async (employeeId: string, entryTime: string, exitTime: string, teaTakenCount: number) => {
     const [entryH, entryM] = entryTime.split(':').map(Number);
     const [exitH, exitM] = exitTime.split(':').map(Number);
     let duration = (exitH + exitM / 60) - (entryH + entryM / 60);
@@ -112,8 +127,8 @@ const App: React.FC = () => {
       entryTime,
       exitTime,
       duration: parseFloat(duration.toFixed(2)),
-      teaTaken,
-      isOvertime: duration > 8
+      teaTakenCount,
+      isOvertime: duration > 9
     };
 
     await db.addRecord(newRecord);
@@ -131,7 +146,7 @@ const App: React.FC = () => {
       employeeId: showAdvanceModal.empId,
       amount: advanceAmount,
       date: getDateKey(),
-      reason: advanceReason || 'Emergency Advance'
+      reason: advanceReason || 'Advance Payment'
     };
 
     await db.addAdvance(newAdvance);
@@ -139,14 +154,6 @@ const App: React.FC = () => {
     setShowAdvanceModal(null);
     setAdvanceAmount(0);
     setAdvanceReason('');
-  };
-
-  const handleFinalizeMonth = async () => {
-    if (!confirm('Finalize current month? This will archive data and start fresh.')) return;
-    await db.clearMonthlyData();
-    setRecords([]);
-    setAdvances([]);
-    setNeedsFinalization(false);
   };
 
   const handleAddEmployee = async (e: React.FormEvent) => {
@@ -158,17 +165,17 @@ const App: React.FC = () => {
       name: newEmp.name!,
       role: newEmp.role!,
       baseSalary: Number(newEmp.baseSalary) || 30000,
-      hourlyRate: (Number(newEmp.baseSalary) || 30000) / 30 / 8, 
+      hourlyRate: (Number(newEmp.baseSalary) || 30000) / 30 / 9, 
       otRate: (Number(newEmp.baseSalary) || 30000) / 30 / 6, 
-      teaAllowance: 300,
+      teaAllowance: Number(newEmp.teaAllowance) || 300,
       pendingHours: 0,
       status: EmployeeStatus.OFF,
-      dailyTeaTaken: false,
+      dailyTeaTaken: false
     };
 
     await db.saveEmployee(employee);
     setEmployees(prev => [...prev, employee]);
-    setNewEmp({ name: '', role: '', baseSalary: 30000 });
+    setNewEmp({ name: '', role: '', baseSalary: 30000, teaAllowance: 300 });
     setShowAddForm(false);
   };
 
@@ -177,9 +184,9 @@ const App: React.FC = () => {
     employees.forEach(emp => {
       const dailyWage = emp.baseSalary / 30; 
       const otRatePerHour = dailyWage / 6;   
-      const stdRatePerHour = dailyWage / 8;   
+      const stdRatePerHour = dailyWage / 9;   
       
-      stats[emp.id] = { totalHours: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, basicPay: 0, count: 0, advancesTotal: 0, individualLogs: [], advanceLogs: [] };
+      stats[emp.id] = { totalHours: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, basicPay: 0, advancesTotal: 0, individualLogs: [], advanceLogs: [] };
       const empRecs = records.filter(r => r.employeeId === emp.id).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
       const empAdvs = advances.filter(a => a.employeeId === emp.id);
       
@@ -187,13 +194,17 @@ const App: React.FC = () => {
       empRecs.forEach(r => {
         stats[emp.id].individualLogs.push(r);
         stats[emp.id].totalHours += r.duration;
-        stats[emp.id].count += 1;
-        if (r.duration > 8) {
-          const ot = r.duration - 8;
+        
+        const ot = Math.max(0, r.duration - 9);
+        if (ot > 0) {
           stats[emp.id].totalOT += ot;
           stats[emp.id].otBonus += ot * otRatePerHour;
           stats[emp.id].basicPay += dailyWage;
-          if (!r.teaTaken) stats[emp.id].teaBenefits += 300;
+          
+          const eligibleTeas = Math.floor(ot / 4);
+          const takenTeas = r.teaTakenCount || 0;
+          const unusedTeas = Math.max(0, eligibleTeas - takenTeas);
+          stats[emp.id].teaBenefits += (unusedTeas * emp.teaAllowance);
         } else {
           stats[emp.id].basicPay += (r.duration * stdRatePerHour);
         }
@@ -204,337 +215,216 @@ const App: React.FC = () => {
 
   const dashboardMetrics = useMemo(() => {
     const loggedToday = records.filter(r => r.dateKey === selectedDate).length;
-    let totalOT = 0, totalGross = 0, totalAdvances = 0, totalOTPay = 0, totalBasicPay = 0, totalTeaBenefits = 0;
+    let totalOT = 0, totalGross = 0, totalAdvances = 0;
     employees.forEach(emp => {
-      const s = payrollStats[emp.id];
+      const s = payrollStats[emp.id] || { totalOT: 0, basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
       totalOT += s.totalOT;
-      totalOTPay += s.otBonus;
-      totalBasicPay += s.basicPay;
-      totalTeaBenefits += s.teaBenefits;
       totalGross += s.basicPay + s.otBonus + s.teaBenefits;
       totalAdvances += s.advancesTotal;
     });
-    return { loggedToday, totalOT, totalGross, totalAdvances, totalOTPay, totalBasicPay, totalTeaBenefits };
+    return { loggedToday, totalOT, totalGross, totalAdvances };
   }, [employees, records, payrollStats, selectedDate]);
 
   const handleExportPDF = () => {
     const doc = new jsPDF();
-    const dateStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-    const fileName = `PrintBoss_MasterReport_${new Date().getMonth() + 1}_${new Date().getFullYear()}`;
-    const primaryColor = [2, 6, 23];
-    const margin = 15;
-    let y = 30;
-    doc.setFillColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+    const now = new Date();
+    const monthYear = now.toLocaleString('default', { month: 'long', year: 'numeric' });
+    const dateStr = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    
+    // Header Style
+    doc.setFillColor(15, 23, 42); // slate-900
     doc.rect(0, 0, 210, 50, 'F');
+    
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(26);
-    doc.text('PRINTBOSS', margin, 25);
+    doc.text('BOSS PRINT', 20, 25);
+    
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(165, 180, 252);
-    doc.text('WORKFORCE MANAGEMENT SYSTEM • ENTERPRISE v5', margin, 32);
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(9);
-    doc.text(`DATE GENERATED: ${dateStr}`, 140, 25);
-    doc.text(`ADMINISTRATOR: ${currentUser?.username || 'SYSTEM'}`, 140, 30);
-    y = 65;
-    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+    doc.text('ENTERPRISE WORKFORCE SOLUTIONS', 20, 32);
+    
     doc.setFontSize(14);
-    doc.setFont('helvetica', 'bold');
-    doc.text('MONTHLY SETTLEMENT OVERVIEW', margin, y);
-    y += 8;
-    doc.setFillColor(248, 250, 252); 
-    doc.roundedRect(margin, y, 180, 48, 3, 3, 'F');
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139); 
-    doc.text('BASIC SALARY (SHIFT)', margin + 10, y + 10);
-    doc.text('OVERTIME PAY', margin + 55, y + 10);
-    doc.text('TOTAL OT HOURS', margin + 100, y + 10);
-    doc.text('TEA BENEFITS', margin + 140, y + 10);
-    doc.text('TOTAL GROSS', margin + 10, y + 30);
-    doc.text('TOTAL ADVANCES', margin + 55, y + 30);
-    doc.text('NET PAYROLL TOTAL', margin + 100, y + 30);
+    doc.text('MONTHLY SETTLEMENT LEDGER', 120, 25);
     doc.setFontSize(10);
-    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalBasicPay).toLocaleString()}`, margin + 10, y + 18);
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalOTPay).toLocaleString()}`, margin + 55, y + 18);
-    doc.text(`${dashboardMetrics.totalOT.toFixed(1)} h`, margin + 100, y + 18);
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalTeaBenefits).toLocaleString()}`, margin + 140, y + 18);
+    doc.text(`PERIOD: ${monthYear.toUpperCase()}`, 120, 32);
+    doc.text(`GENERATED: ${dateStr}`, 120, 38);
+
+    // Table Header
+    let y = 65;
+    const columns = [
+      { header: 'Employee', x: 20 },
+      { header: 'Base Pay', x: 75 },
+      { header: 'OT Hours', x: 100 },
+      { header: 'OT Bonus', x: 125 },
+      { header: 'Advances', x: 160 },
+      { header: 'Net Total', x: 185 },
+    ];
+
+    doc.setFillColor(248, 250, 252); // slate-50
+    doc.rect(15, y - 8, 180, 10, 'F');
+    doc.setTextColor(100, 116, 139); // slate-500
+    doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross).toLocaleString()}`, margin + 10, y + 38);
-    doc.setTextColor(225, 29, 72); 
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalAdvances).toLocaleString()}`, margin + 55, y + 38);
-    doc.setTextColor(16, 185, 129); 
-    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross - dashboardMetrics.totalAdvances).toLocaleString()}`, margin + 100, y + 38);
-    y += 65;
-    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-    doc.setFontSize(12);
-    doc.text('INDIVIDUAL PERSONNEL LEDGER', margin, y);
-    y += 6;
-    const tableHeaderY = y;
-    doc.setFillColor(241, 245, 249);
-    doc.rect(margin, tableHeaderY, 180, 10, 'F');
-    doc.setFontSize(8);
-    doc.setTextColor(71, 85, 105);
-    doc.text('STAFF MEMBER', margin + 5, tableHeaderY + 7);
-    doc.text('ROLE', margin + 45, tableHeaderY + 7);
-    doc.text('OT HOURS', margin + 75, tableHeaderY + 7);
-    doc.text('OT PAY', margin + 100, tableHeaderY + 7);
-    doc.text('GROSS', margin + 125, tableHeaderY + 7);
-    doc.text('ADVANCE', margin + 150, tableHeaderY + 7);
-    doc.text('NET', margin + 170, tableHeaderY + 7);
-    y += 18;
-    employees.forEach((emp) => {
-      const s = payrollStats[emp.id];
-      const gross = Math.round(s.basicPay + s.otBonus + s.teaBenefits);
-      const otPay = Math.round(s.otBonus);
-      const adv = Math.round(s.advancesTotal);
-      const net = gross - adv;
-      if (y > 270) { doc.addPage(); y = 30; }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(15, 23, 42);
-      doc.text(emp.name.toUpperCase(), margin + 5, y);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
-      doc.setTextColor(100, 116, 139);
-      doc.text(emp.role, margin + 45, y);
-      doc.setFontSize(8);
-      doc.setTextColor(51, 65, 85);
-      doc.text(`${s.totalOT.toFixed(1)} h`, margin + 75, y);
-      doc.text(otPay.toLocaleString(), margin + 100, y);
-      doc.text(gross.toLocaleString(), margin + 125, y);
-      doc.setTextColor(225, 29, 72);
-      doc.text(`(${adv.toLocaleString()})`, margin + 150, y);
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.setFont('helvetica', 'bold');
-      doc.text(net.toLocaleString(), margin + 170, y);
-      doc.setFont('helvetica', 'normal');
-      doc.setDrawColor(241, 245, 249);
-      doc.line(margin, y + 4, margin + 180, y + 4);
-      y += 11;
+    
+    columns.forEach(col => {
+      doc.text(col.header, col.x, y - 1, { align: col.x > 150 ? 'right' : 'left' });
     });
-    y += 20;
-    if (y > 250) { doc.addPage(); y = 30; }
-    doc.setDrawColor(203, 213, 225);
-    doc.line(margin, y, margin + 50, y);
-    doc.line(130, y, 180, y);
-    doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
-    doc.text('ADMINISTRATIVE SIGNATURE', margin, y + 5);
-    doc.text('FINANCE DEPT. VERIFICATION', 130, y + 5);
-    doc.save(`${fileName}.pdf`);
+
+    y += 10;
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+
+    employees.forEach((emp, index) => {
+      if (y > 270) { doc.addPage(); y = 20; }
+      const s = payrollStats[emp.id];
+      const gross = s.basicPay + s.otBonus + s.teaBenefits;
+      const net = gross - s.advancesTotal;
+
+      doc.setFont('helvetica', 'bold');
+      doc.text(emp.name.toUpperCase(), 20, y);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Rs. ${Math.round(s.basicPay).toLocaleString()}`, 75, y);
+      doc.text(`${s.totalOT.toFixed(1)}h`, 100, y);
+      
+      doc.setTextColor(79, 70, 229); // indigo-600
+      doc.text(`Rs. ${Math.round(s.otBonus).toLocaleString()}`, 125, y);
+      
+      doc.setTextColor(225, 29, 72); // rose-600
+      doc.text(`-Rs. ${s.advancesTotal.toLocaleString()}`, 160, y, { align: 'right' });
+      
+      doc.setTextColor(5, 150, 105); // emerald-600
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Rs. ${Math.round(net).toLocaleString()}`, 185, y, { align: 'right' });
+      
+      doc.setTextColor(15, 23, 42);
+      y += 12;
+      
+      // Divider line
+      doc.setDrawColor(241, 245, 249);
+      doc.line(15, y - 8, 195, y - 8);
+    });
+
+    // Summary Box
+    y += 10;
+    doc.setFillColor(15, 23, 42);
+    doc.rect(120, y, 75, 30, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(10);
+    doc.text('GRAND DISBURSEMENT', 125, y + 10);
+    doc.setFontSize(18);
+    doc.text(`Rs. ${Math.round(dashboardMetrics.totalGross - dashboardMetrics.totalAdvances).toLocaleString()}`, 125, y + 22);
+
+    doc.save(`BOSS_PRINT_REPORT_${monthYear.replace(' ', '_')}.pdf`);
   };
 
   if (isLoading) return (
-    <div className="min-h-screen bg-[#020617] flex flex-col items-center justify-center text-white">
-      <div className="relative">
-        <div className="w-16 h-16 border-4 border-indigo-600/20 border-t-indigo-500 rounded-full animate-spin"></div>
-        <div className="absolute inset-0 bg-indigo-500/20 blur-xl animate-pulse-slow rounded-full"></div>
-      </div>
-      <p className="font-black tracking-[0.4em] uppercase text-[10px] mt-8 opacity-40">Core Protocol Booting</p>
+    <div className="min-h-screen bg-[#020617] flex flex-col items-center justify-center gap-4">
+      <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+      <p className="text-indigo-400 font-black text-[10px] uppercase tracking-[0.4em] animate-pulse">Initializing System</p>
     </div>
   );
 
   if (!currentUser) return <AuthUI onLoginSuccess={user => setCurrentUser(user)} />;
 
-  const handleTabChange = (tab: typeof activeTab) => {
-    setActiveTab(tab);
-    setIsSidebarOpen(false);
-  };
-
-  // Helper to get display name for headers
-  const getTabLabel = (tab: string) => {
-    switch(tab) {
-      case 'dashboard': return 'Summary';
-      case 'attendance': return 'Attendance';
-      case 'employees': return 'Employee';
-      case 'salary': return 'Settlements';
-      default: return tab;
-    }
-  };
+  const handleTabChange = (tab: typeof activeTab) => { setActiveTab(tab); setIsSidebarOpen(false); };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#fafbfc] text-slate-900 selection:bg-indigo-600 selection:text-white">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#f8fafc] dark:bg-[#020617] text-slate-900 dark:text-slate-100 transition-colors duration-500 font-sans selection:bg-indigo-500/30">
       
-      {/* Mobile Top Header */}
-      <div className="lg:hidden h-20 px-6 bg-[#020617] text-white flex items-center justify-between sticky top-0 z-[60] border-b border-white/5">
-        <div className="flex items-center gap-3">
-          <Zap size={20} className="text-indigo-400 fill-indigo-400" />
-          <h1 className="font-black text-lg tracking-tighter">BOSS<span className="text-indigo-400">PRINT</span></h1>
-        </div>
-        <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2.5 bg-white/5 rounded-xl border border-white/10 text-indigo-400">
-          {isSidebarOpen ? <X size={24} /> : <Menu size={24} />}
-        </button>
+      {/* Dynamic Background Shine */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="absolute -top-24 -left-24 w-96 h-96 bg-indigo-500/10 dark:bg-indigo-500/5 blur-[120px] rounded-full animate-pulse-slow"></div>
+        <div className="absolute top-1/2 -right-24 w-80 h-80 bg-emerald-500/10 dark:bg-emerald-500/5 blur-[120px] rounded-full animate-pulse-slow delay-700"></div>
       </div>
 
-      {/* Sidebar Backdrop for Mobile */}
-      {isSidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[50] lg:hidden"
-          onClick={() => setIsSidebarOpen(false)}
-        />
-      )}
-
       {/* Sidebar Navigation */}
-      <aside className={`fixed lg:sticky top-0 left-0 bottom-0 w-80 bg-[#020617] text-white flex flex-col z-[55] shadow-[10px_0_40px_rgba(0,0,0,0.1)] transition-transform duration-500 ease-out transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className="p-8 lg:p-10 flex-1 overflow-y-auto">
-          <div className="hidden lg:flex items-center gap-4 mb-16 group cursor-pointer">
-            <div className="relative">
-              <div className="bg-indigo-600 p-3 rounded-[18px] shadow-2xl shadow-indigo-600/40 group-hover:scale-110 transition-all duration-500 relative z-10">
-                <Zap size={24} className="fill-white" />
-              </div>
-              <div className="absolute inset-0 bg-indigo-500 blur-2xl opacity-0 group-hover:opacity-40 transition-opacity"></div>
+      <aside className={`fixed lg:sticky top-0 left-0 bottom-0 w-80 bg-[#020617] dark:bg-slate-950 text-white flex flex-col z-[55] transition-all duration-700 transform border-r border-white/5 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        <div className="p-10 flex-1">
+          <div className="flex items-center gap-4 mb-20 group cursor-default">
+            <div className="p-3 bg-gradient-to-br from-indigo-500 to-indigo-700 rounded-2xl shadow-xl shadow-indigo-600/20 group-hover:rotate-12 transition-transform duration-500">
+              <Zap size={24} className="fill-white" />
             </div>
             <div>
-              <h1 className="font-black text-2xl tracking-tighter leading-none text-white">BOSS<span className="text-indigo-400">PRINT</span></h1>
-              <p className="text-[9px] font-black uppercase tracking-[0.4em] text-slate-500 mt-1.5">Workforce OS</p>
+              <h1 className="font-black text-2xl tracking-tighter uppercase leading-none">BOSS<span className="text-indigo-400">PRINT</span></h1>
+              <p className="text-[9px] text-slate-500 font-black uppercase tracking-[0.4em] mt-2">v5.4 PRO</p>
             </div>
           </div>
-          
           <nav className="space-y-3">
-            <NavItem active={activeTab === 'dashboard'} icon={<LayoutDashboard size={18} />} label="Summary" onClick={() => handleTabChange('dashboard')} />
-            <NavItem active={activeTab === 'attendance'} icon={<Timer size={18} />} label="Attendance" onClick={() => handleTabChange('attendance')} />
-            <NavItem active={activeTab === 'employees'} icon={<UserCheck size={18} />} label="Employee" onClick={() => handleTabChange('employees')} />
-            <NavItem active={activeTab === 'salary'} icon={<Wallet size={18} />} label="Settlements" onClick={() => handleTabChange('salary')} />
+            <NavItem active={activeTab === 'dashboard'} icon={<LayoutDashboard size={20} />} label="Summary" onClick={() => handleTabChange('dashboard')} />
+            <NavItem active={activeTab === 'attendance'} icon={<Timer size={20} />} label="Attendance" onClick={() => handleTabChange('attendance')} />
+            <NavItem active={activeTab === 'employees'} icon={<UserCheck size={20} />} label="Registry" onClick={() => handleTabChange('employees')} />
+            <NavItem active={activeTab === 'salary'} icon={<Wallet size={20} />} label="Settlements" onClick={() => handleTabChange('salary')} />
           </nav>
         </div>
 
-        <div className="p-8 bg-slate-900/40 backdrop-blur-md border-t border-white/5">
-          <div className="flex items-center gap-4 mb-6 p-4 bg-white/5 rounded-2xl border border-white/10 hover:bg-white/10 transition-colors cursor-pointer group">
-             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center font-black text-xs shadow-lg group-hover:scale-105 transition-transform shrink-0">{currentUser.username.charAt(0).toUpperCase()}</div>
-             <div className="overflow-hidden">
-               <p className="text-xs font-black uppercase tracking-tight truncate">{currentUser.username}</p>
-               <p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">{currentUser.role}</p>
-             </div>
+        <div className="p-10 space-y-6">
+          <div className="p-6 bg-white/5 border border-white/10 rounded-3xl flex items-center gap-4">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center font-black text-xs text-indigo-400 border border-white/5 shadow-inner">
+              {currentUser.username.charAt(0).toUpperCase()}
+            </div>
+            <div className="overflow-hidden">
+              <p className="text-[10px] font-black uppercase tracking-widest text-white truncate">{currentUser.username}</p>
+              <p className="text-[8px] text-slate-500 font-bold uppercase tracking-[0.2em]">{currentUser.role}</p>
+            </div>
           </div>
-          <button onClick={() => { sessionStorage.removeItem('print_user'); setCurrentUser(null); }} className="flex items-center gap-3 text-slate-500 hover:text-rose-400 transition-all text-[10px] font-black uppercase tracking-widest w-full px-2 py-2 rounded-xl hover:bg-rose-400/5"><LogOut size={16} /> Exit Securely</button>
+          
+          <div className="flex gap-3">
+            <button onClick={() => setIsDarkMode(!isDarkMode)} className="flex-1 flex items-center justify-center p-4 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all text-slate-300">
+              {isDarkMode ? <Sun size={18} className="text-amber-400" /> : <Moon size={18} className="text-indigo-400" />}
+            </button>
+            <button onClick={() => { sessionStorage.removeItem('print_user'); setCurrentUser(null); }} className="flex-1 flex items-center justify-center p-4 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 hover:bg-rose-500/20 transition-all">
+              <LogOut size={18} />
+            </button>
+          </div>
         </div>
       </aside>
 
-      {/* Main Dashboard Content Area */}
-      <main className="flex-1 p-6 sm:p-10 lg:p-14 overflow-y-auto">
-        {needsFinalization && (
-          <div className="mb-10 p-6 sm:p-8 bg-gradient-to-r from-rose-600 to-rose-700 text-white rounded-[32px] sm:rounded-[40px] shadow-2xl shadow-rose-600/30 flex flex-col md:flex-row items-center justify-between gap-6 animate-in slide-in-from-top-10 duration-700">
-             <div className="flex items-center gap-6">
-                <div className="p-4 bg-white/10 rounded-3xl backdrop-blur-md border border-white/20 hidden sm:block"><ShieldAlert size={32} /></div>
-                <div className="text-center md:text-left">
-                  <h4 className="font-black text-xl sm:text-2xl uppercase tracking-tighter">Cycle Finalization</h4>
-                  <p className="text-rose-100 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] opacity-80 mt-1">Previous period detected. Archive to unlock.</p>
-                </div>
-             </div>
-             <button onClick={handleFinalizeMonth} className="w-full md:w-auto bg-white text-rose-600 px-10 py-4 sm:py-4.5 rounded-[22px] font-black text-[11px] uppercase tracking-[0.2em] shadow-xl hover:scale-105 active:scale-95 transition-all">Archive & Clear</button>
-          </div>
-        )}
-
-        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6 mb-10 sm:mb-14">
-          <div className="space-y-3">
+      {/* Main Area */}
+      <main className="flex-1 p-6 md:p-12 lg:p-16 relative z-10 overflow-y-auto">
+        <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-8 mb-16">
+          <div className="space-y-4 animate-in fade-in slide-in-from-left-8 duration-700">
             <div className="flex items-center gap-3">
-               <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)] animate-pulse"></div>
-               <p className="text-[9px] sm:text-[10px] text-slate-400 font-black uppercase tracking-[0.4em]">Live Activity • {getDateKey()}</p>
+              <Sparkles size={14} className="text-indigo-500 animate-pulse" />
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 font-black uppercase tracking-[0.4em]">{getDateKey()}</p>
             </div>
-            <h2 className="text-4xl sm:text-5xl font-black tracking-tighter text-[#0f172a] capitalize leading-[0.9]">{getTabLabel(activeTab)}</h2>
+            <h2 className="text-5xl lg:text-6xl font-black tracking-tighter text-[#0f172a] dark:text-white uppercase leading-none">{activeTab}</h2>
           </div>
           
-          <div className="w-full sm:w-auto flex items-center gap-4">
-            {activeTab === 'attendance' && (
-              <div className="flex-1 sm:flex-none flex items-center bg-white border border-slate-200/80 rounded-[24px] sm:rounded-[28px] p-1.5 sm:p-2 shadow-sm ring-4 ring-slate-100/50">
-                <button onClick={() => {
-                  const current = new Date(selectedDate);
-                  current.setDate(current.getDate() - 1);
-                  setSelectedDate(getDateKey(current.getTime()));
-                }} className="p-2 sm:p-3.5 hover:bg-slate-50 text-slate-400 rounded-xl transition-all"><ChevronLeft size={18} /></button>
-                <div className="px-3 sm:px-6 flex items-center gap-2 sm:gap-3 border-x border-slate-100">
-                   <Calendar size={16} className="text-indigo-600 hidden xs:block" />
-                   <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="font-black text-[10px] sm:text-[12px] uppercase tracking-[0.1em] sm:tracking-[0.2em] text-slate-900 outline-none cursor-pointer bg-transparent w-full" />
-                </div>
-                <button onClick={() => {
-                   const current = new Date(selectedDate);
-                   current.setDate(current.getDate() + 1);
-                   setSelectedDate(getDateKey(current.getTime()));
-                }} className="p-2 sm:p-3.5 hover:bg-slate-50 text-slate-400 rounded-xl transition-all"><ChevronRight size={18} /></button>
-              </div>
-            )}
-            {activeTab === 'employees' && (
-              <button onClick={() => setShowAddForm(true)} className="flex-1 sm:flex-none bg-[#020617] text-white px-8 py-4 sm:px-10 sm:py-5 rounded-[22px] sm:rounded-[26px] font-black text-[10px] sm:text-[11px] uppercase tracking-[0.2em] shadow-xl transition-all hover:-translate-y-1 hover:bg-indigo-600 group">
-                <Plus size={18} className="inline mr-2 group-hover:rotate-90 transition-transform" /> Register
-              </button>
-            )}
+          <div className="flex gap-4 w-full md:w-auto animate-in fade-in slide-in-from-right-8 duration-700">
+             {activeTab === 'attendance' && (
+               <div className="flex items-center bg-white dark:bg-slate-900/50 backdrop-blur-xl border border-slate-200/60 dark:border-white/5 rounded-3xl p-1.5 shadow-xl shadow-slate-200/50 dark:shadow-none w-full">
+                  <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()-1); setSelectedDate(getDateKey(c.getTime())); }} className="p-4 text-slate-400 hover:text-indigo-500 transition-colors"><ChevronLeft size={20} /></button>
+                  <div className="px-6 border-x border-slate-100 dark:border-white/5 flex items-center gap-3">
+                    <Calendar size={16} className="text-indigo-500" />
+                    <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="font-black text-[11px] uppercase text-center bg-transparent w-full outline-none dark:text-white cursor-pointer" />
+                  </div>
+                  <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()+1); setSelectedDate(getDateKey(c.getTime())); }} className="p-4 text-slate-400 hover:text-indigo-500 transition-colors"><ChevronRight size={20} /></button>
+               </div>
+             )}
+             {activeTab === 'employees' && (
+               <button onClick={() => setShowAddForm(true)} className="bg-gradient-to-r from-indigo-600 to-indigo-700 text-white px-10 py-5 rounded-[24px] font-black text-[10px] uppercase tracking-[0.3em] shadow-2xl shadow-indigo-600/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-4">
+                 <Plus size={18} className="stroke-[3]" /> Add Staff
+               </button>
+             )}
           </div>
         </header>
 
         {activeTab === 'dashboard' && (
-          <div className="space-y-10 sm:space-y-14 animate-in fade-in slide-in-from-bottom-5 duration-1000">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 sm:gap-8">
-              <BentoStat label="Headcount" value={dashboardMetrics.loggedToday} subText="Today" icon={<Users />} color="indigo" />
-              <BentoStat label="Total OT" value={`${dashboardMetrics.totalOT.toFixed(1)}h`} subText="Monthly" icon={<Timer />} color="emerald" />
-              <BentoStat label="Advances" value={`Rs. ${dashboardMetrics.totalAdvances.toLocaleString()}`} subText="Disbursed" icon={<Banknote />} color="rose" />
-              <BentoStat label="Liability" value={`Rs. ${Math.round(dashboardMetrics.totalGross - dashboardMetrics.totalAdvances).toLocaleString()}`} subText="Payable" icon={<Calculator />} color="slate" />
-            </div>
-            
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 sm:gap-10">
-               <div className="xl:col-span-2 bg-white p-6 sm:p-12 rounded-[40px] sm:rounded-[56px] border border-slate-200/60 shadow-xl shadow-slate-200/10 relative overflow-hidden group">
-                  <div className="flex justify-between items-center mb-8 sm:mb-12 relative z-10">
-                    <h3 className="font-black text-xl sm:text-2xl tracking-tighter text-slate-900 uppercase">Live Operations</h3>
-                    <div className="flex items-center gap-2 text-[8px] sm:text-[9px] font-black text-indigo-600 uppercase tracking-[0.2em] bg-indigo-50 px-4 py-2 rounded-full border border-indigo-100">
-                      <div className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-ping"></div> Activity
-                    </div>
-                  </div>
-                  <div className="space-y-4 relative z-10">
-                    {records.slice(-5).reverse().map((r, i) => {
-                      const emp = employees.find(e => e.id === r.employeeId);
-                      return (
-                        <div key={r.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-5 sm:p-6 bg-[#f8fafc] rounded-[28px] sm:rounded-[36px] border border-transparent hover:border-indigo-100 hover:bg-white hover:shadow-xl hover:shadow-indigo-500/5 transition-all duration-500 group/item gap-4">
-                          <div className="flex items-center gap-4 sm:gap-6">
-                            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border border-slate-100 shadow-sm flex items-center justify-center font-black text-lg text-indigo-600 shrink-0">
-                              {emp?.name.charAt(0) || '?'}
-                            </div>
-                            <div className="overflow-hidden">
-                              <p className="font-black text-slate-900 text-base sm:text-lg tracking-tight truncate">{emp?.name || 'Worker'}</p>
-                              <p className="text-[9px] text-slate-400 font-bold uppercase tracking-[0.1em] mt-1">{r.dateKey} • {r.entryTime} - {r.exitTime}</p>
-                            </div>
-                          </div>
-                          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-4 sm:gap-6 pt-4 sm:pt-0 border-t sm:border-t-0 border-slate-200/50">
-                            <span className={`px-4 py-2 rounded-xl text-[9px] font-black border uppercase tracking-widest ${r.isOvertime ? 'bg-indigo-50 border-indigo-100 text-indigo-600' : 'bg-slate-50 border-slate-100 text-slate-500'}`}>
-                                {r.duration.toFixed(2)}h {r.isOvertime ? 'OT' : 'STD'}
-                            </span>
-                            <ArrowRight size={18} className="text-slate-200 hidden sm:block" />
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {records.length === 0 && <div className="py-20 sm:py-24 text-center opacity-30"><Users size={48} className="mx-auto mb-4 text-slate-300" /><p className="font-black uppercase tracking-[0.3em] text-[10px]">Awaiting Cycle Entries</p></div>}
-                  </div>
-               </div>
-
-               <div className="bg-[#020617] p-8 sm:p-12 rounded-[40px] sm:rounded-[56px] text-white shadow-2xl relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-full h-full bg-gradient-to-br from-indigo-500/10 to-transparent opacity-40"></div>
-                  <div className="relative z-10 flex flex-col h-full">
-                    <h3 className="font-black text-3xl sm:text-4xl tracking-tighter mb-6 sm:mb-8 leading-[0.85] text-white uppercase">Financial<br/><span className="text-indigo-400 text-2xl sm:text-4xl">Governance</span></h3>
-                    <p className="text-slate-400 text-[10px] sm:text-xs font-bold leading-relaxed tracking-[0.1em] mb-8 sm:mb-12 uppercase opacity-60">Automated ledger processing with dynamic hourly tiers.</p>
-                    <div className="space-y-4">
-                      <PolicyBadge label="Base Yield" value="Standard" icon={<Zap size={14} />} />
-                      <PolicyBadge label="OT Multiplier" value="1.5x Hourly" icon={<Timer size={14} />} />
-                      <PolicyBadge label="Tea Benefit" icon={<Users size={14} />} value="Daily Credit" />
-                    </div>
-                    <div className="mt-8 sm:mt-auto pt-6 sm:pt-10">
-                      <div className="p-6 sm:p-8 bg-indigo-600 rounded-[28px] sm:rounded-[36px] shadow-xl border border-white/10">
-                        <p className="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-100 mb-2 opacity-80">Liability</p>
-                        <p className="text-3xl sm:text-4xl font-black text-white tracking-tighter">Rs. {Math.round(dashboardMetrics.totalGross).toLocaleString()}</p>
-                      </div>
-                    </div>
-                  </div>
-               </div>
-            </div>
-          </div>
+           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+              <BentoStat label="Staff Active" value={dashboardMetrics.loggedToday} icon={<Users />} color="indigo" />
+              <BentoStat label="Monthly OT" value={`${dashboardMetrics.totalOT.toFixed(1)}h`} icon={<Timer />} color="emerald" />
+              <BentoStat label="Advances" value={`Rs. ${dashboardMetrics.totalAdvances.toLocaleString()}`} icon={<Banknote />} color="rose" />
+              <BentoStat label="Est. Liability" value={`Rs. ${Math.round(dashboardMetrics.totalGross - dashboardMetrics.totalAdvances).toLocaleString()}`} icon={<Calculator />} color="slate" />
+           </div>
         )}
 
-        <section className="animate-in fade-in slide-in-from-bottom-5 duration-700">
+        <section className="mt-8">
           {activeTab === 'attendance' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8 sm:gap-10">
-              {employees.map((emp, i) => (
-                <div key={emp.id} className="animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: `${i * 100}ms` }}>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-10">
+              {employees.map((emp, idx) => (
+                <div key={emp.id} className="animate-in fade-in slide-in-from-bottom-8 duration-700" style={{ animationDelay: `${idx * 100}ms` }}>
                   <EmployeeCard 
                     employee={emp} 
                     existingRecord={records.find(r => r.employeeId === emp.id && r.dateKey === selectedDate)} 
@@ -543,183 +433,172 @@ const App: React.FC = () => {
                   />
                 </div>
               ))}
-              {employees.length === 0 && <div className="col-span-full py-32 sm:py-48 text-center"><Users size={64} className="mx-auto text-slate-200 mb-6" /><p className="font-black uppercase tracking-[0.4em] text-xs text-slate-300">Personnel Registry Empty</p></div>}
+              {employees.length === 0 && (
+                <div className="col-span-full py-32 flex flex-col items-center justify-center gap-6 opacity-20">
+                  <Users size={80} />
+                  <p className="font-black uppercase tracking-[0.5em] text-sm text-center">No staff found in registry</p>
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === 'employees' && (
-             <div className="bg-white rounded-[32px] sm:rounded-[56px] shadow-2xl border border-slate-200/60 overflow-hidden">
-               <div className="p-8 sm:p-12 border-b border-slate-100 bg-slate-50/30">
-                 <h3 className="font-black text-xl sm:text-2xl tracking-tighter text-slate-900 uppercase">Personnel Registry</h3>
-               </div>
+            <div className="bg-white dark:bg-slate-900/40 backdrop-blur-2xl rounded-[48px] border border-slate-200/60 dark:border-white/5 shadow-2xl shadow-slate-200/50 dark:shadow-none overflow-hidden">
                <div className="overflow-x-auto">
-                 <table className="w-full text-left min-w-[700px]">
-                   <thead>
-                     <tr className="bg-slate-50/50 text-slate-400 text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] border-b border-slate-100">
-                       <th className="px-8 sm:px-14 py-6 sm:py-8">Full Identity</th>
-                       <th className="px-8 sm:px-14 py-6 sm:py-8">Monthly Base</th>
-                       <th className="px-8 sm:px-14 py-6 sm:py-8">Daily Yield</th>
-                       <th className="px-8 sm:px-14 py-6 sm:py-8 text-right">Actions</th>
-                     </tr>
-                   </thead>
-                   <tbody className="font-bold divide-y divide-slate-50">
-                     {employees.map(emp => (
-                       <tr key={emp.id} className="hover:bg-slate-50/80 transition-all group">
-                         <td className="px-8 sm:px-14 py-6 sm:py-10">
-                           <div className="flex items-center gap-4 sm:gap-6">
-                              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 group-hover:bg-indigo-600 group-hover:text-white transition-all duration-500 font-black text-sm shrink-0">{emp.name.charAt(0)}</div>
-                              <div>
-                                 <p className="text-lg sm:text-xl text-slate-900 tracking-tight font-black leading-none">{emp.name}</p>
-                                 <p className="text-[9px] sm:text-[10px] text-slate-400 uppercase tracking-[0.1em] mt-2">{emp.role}</p>
-                              </div>
-                           </div>
-                         </td>
-                         <td className="px-8 sm:px-14 py-6 sm:py-10 text-base sm:text-lg font-black text-slate-600">Rs. {emp.baseSalary.toLocaleString()}</td>
-                         <td className="px-8 sm:px-14 py-6 sm:py-10 text-indigo-600 text-base sm:text-lg font-black">Rs. {Math.round(emp.baseSalary/30).toLocaleString()}</td>
-                         <td className="px-8 sm:px-14 py-6 sm:py-10 text-right">
-                           <button onClick={async () => { if(confirm(`Remove worker?`)) { await db.deleteEmployee(emp.id); setEmployees(e => e.filter(x => x.id !== emp.id)); } }} className="text-slate-300 hover:text-rose-500 p-3 rounded-xl hover:bg-rose-50 transition-all sm:opacity-0 sm:group-hover:opacity-100"><Trash2 size={20} /></button>
-                         </td>
-                       </tr>
-                     ))}
-                   </tbody>
+                 <table className="w-full text-left min-w-[800px]">
+                    <thead className="bg-slate-50/50 dark:bg-slate-800/50 text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-white/5">
+                      <tr>
+                        <th className="px-12 py-8">Staff Member</th>
+                        <th className="px-12 py-8">Role</th>
+                        <th className="px-12 py-8">Tea Allow.</th>
+                        <th className="px-12 py-8">Monthly Base</th>
+                        <th className="px-12 py-8 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                      {employees.map(emp => (
+                        <tr key={emp.id} className="group hover:bg-slate-50/50 dark:hover:bg-white/5 transition-all">
+                          <td className="px-12 py-10">
+                            <div className="flex items-center gap-5">
+                              <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-black text-slate-400 group-hover:bg-indigo-500 group-hover:text-white transition-all duration-500">{emp.name.charAt(0)}</div>
+                              <p className="font-black text-lg tracking-tight uppercase dark:text-slate-200">{emp.name}</p>
+                            </div>
+                          </td>
+                          <td className="px-12 py-10 text-xs font-black uppercase tracking-widest text-slate-500">{emp.role}</td>
+                          <td className="px-12 py-10">
+                            <div className="flex items-center gap-2">
+                              <Coffee size={14} className="text-amber-500" />
+                              <p className="text-xs font-bold text-amber-600">Rs. {emp.teaAllowance}</p>
+                            </div>
+                          </td>
+                          <td className="px-12 py-10">
+                            <p className="font-black text-xl text-indigo-600 dark:text-indigo-400">Rs. {emp.baseSalary.toLocaleString()}</p>
+                          </td>
+                          <td className="px-12 py-10 text-right">
+                            <button onClick={() => db.deleteEmployee(emp.id).then(() => setEmployees(e => e.filter(x => x.id !== emp.id)))} className="p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl text-slate-300 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-all"><Trash2 size={20}/></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
                  </table>
                </div>
-             </div>
+            </div>
           )}
 
           {activeTab === 'salary' && (
-            <div className="bg-white rounded-[32px] sm:rounded-[56px] shadow-2xl border border-slate-200/60 overflow-hidden">
-              <div className="p-8 sm:p-14 border-b border-slate-100 bg-slate-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-                <h3 className="font-black text-2xl sm:text-3xl tracking-tighter text-slate-900 uppercase">Settlement Master</h3>
-                <button 
-                  onClick={handleExportPDF}
-                  className="w-full md:w-auto flex items-center justify-center gap-3 px-8 py-4 sm:px-10 sm:py-5 bg-[#020617] text-white rounded-[20px] sm:rounded-[24px] text-[10px] sm:text-[11px] font-black uppercase tracking-[0.2em] hover:bg-indigo-600 shadow-xl transition-all"
-                >
-                  <Download size={18} /> Export Ledger
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left min-w-[900px]">
-                  <thead>
-                    <tr className="bg-slate-50/50 text-slate-400 text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] border-b border-slate-100">
-                      <th className="px-8 sm:px-14 py-6 sm:py-8">Profile</th>
-                      <th className="px-8 sm:px-14 py-6 sm:py-8">Gross Accrued</th>
-                      <th className="px-8 sm:px-14 py-6 sm:py-8 text-rose-500">Advances (-)</th>
-                      <th className="px-8 sm:px-14 py-6 sm:py-8">Net Settlement</th>
-                      <th className="px-8 sm:px-14 py-6 sm:py-8 text-right">Ledger</th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-black divide-y divide-slate-50">
-                    {employees.map(emp => {
-                      const s = payrollStats[emp.id];
-                      const gross = s.basicPay + s.otBonus + s.teaBenefits;
-                      const net = gross - s.advancesTotal;
-                      const isSelected = selectedEmployeeHistory === emp.id;
-                      return (
-                        <React.Fragment key={emp.id}>
-                          <tr className={`hover:bg-indigo-50/30 transition-all cursor-pointer ${isSelected ? 'bg-indigo-50/50' : ''}`} onClick={() => setSelectedEmployeeHistory(isSelected ? null : emp.id)}>
-                            <td className="px-8 sm:px-14 py-6 sm:py-11">
-                              <p className="text-lg sm:text-xl tracking-tighter text-slate-900 leading-none truncate max-w-[150px]">{emp.name}</p>
-                              <p className="text-[9px] sm:text-[10px] text-slate-400 uppercase tracking-[0.1em] mt-2">{emp.role}</p>
+            <div className="bg-white dark:bg-slate-900/40 backdrop-blur-2xl rounded-[48px] border border-slate-200/60 dark:border-white/5 shadow-2xl shadow-slate-200/50 dark:shadow-none overflow-hidden">
+               <div className="p-12 border-b border-slate-100 dark:border-white/5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                  <div className="space-y-1">
+                    <h3 className="text-2xl font-black uppercase tracking-tighter">Settlement Ledger</h3>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Monthly Detailed Breakdown</p>
+                  </div>
+                  <button onClick={handleExportPDF} className="w-full sm:w-auto px-8 py-5 bg-[#020617] dark:bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-4 shadow-xl active:scale-95 transition-all">
+                    <Download size={18}/> Generate Detailed Report
+                  </button>
+               </div>
+               <div className="overflow-x-auto">
+                 <table className="w-full text-left min-w-[1000px]">
+                    <thead className="bg-slate-50/50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 dark:text-slate-500">
+                      <tr>
+                        <th className="px-12 py-6">Staff Member</th>
+                        <th className="px-8 py-6">Base Pay</th>
+                        <th className="px-8 py-6">OT Hours</th>
+                        <th className="px-8 py-6">OT Bonus</th>
+                        <th className="px-8 py-6 text-rose-500">Advances (-)</th>
+                        <th className="px-12 py-6">Net Payable</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                      {employees.map(emp => {
+                        const s = payrollStats[emp.id] || { basicPay: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
+                        const gross = s.basicPay + s.otBonus + s.teaBenefits;
+                        const net = gross - s.advancesTotal;
+                        return (
+                          <tr key={emp.id} className="hover:bg-slate-50/30 dark:hover:bg-white/5 transition-all group">
+                            <td className="px-12 py-10">
+                              <p className="font-black uppercase text-slate-900 dark:text-slate-200">{emp.name}</p>
+                              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">Personnel Record</p>
                             </td>
-                            <td className="px-8 sm:px-14 py-6 sm:py-11 text-slate-500 text-sm sm:text-base">Rs. {Math.round(gross).toLocaleString()}</td>
-                            <td className="px-8 sm:px-14 py-6 sm:py-11 text-rose-500 text-sm sm:text-base">- Rs. {s.advancesTotal.toLocaleString()}</td>
-                            <td className="px-8 sm:px-14 py-6 sm:py-11">
-                              <span className="bg-emerald-600 text-white px-6 sm:px-10 py-3 sm:py-4.5 rounded-[18px] sm:rounded-[22px] text-sm sm:text-lg font-black shadow-lg shadow-emerald-600/20 block w-fit">
+                            <td className="px-8 py-10 font-bold text-slate-600 dark:text-slate-400">Rs. {Math.round(s.basicPay).toLocaleString()}</td>
+                            <td className="px-8 py-10">
+                              <span className="px-3 py-1 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg font-black text-xs">
+                                {s.totalOT.toFixed(1)}h
+                              </span>
+                            </td>
+                            <td className="px-8 py-10">
+                              <p className="font-black text-indigo-600 dark:text-indigo-400">Rs. {Math.round(s.otBonus).toLocaleString()}</p>
+                              {s.teaBenefits > 0 && <p className="text-[8px] font-black text-amber-600 uppercase mt-1">+{Math.round(s.teaBenefits)} Tea Benefit</p>}
+                            </td>
+                            <td className="px-8 py-10 text-rose-500 font-bold">
+                              -Rs. {s.advancesTotal.toLocaleString()}
+                            </td>
+                            <td className="px-12 py-10">
+                              <span className="inline-block px-6 py-4 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-3xl font-black text-xl shadow-inner group-hover:scale-105 transition-transform duration-300">
                                 Rs. {Math.round(net).toLocaleString()}
                               </span>
                             </td>
-                            <td className="px-8 sm:px-14 py-6 sm:py-11 text-right">
-                               <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex items-center justify-center ml-auto transition-all ${isSelected ? 'bg-indigo-600 text-white rotate-180' : 'bg-slate-100 text-slate-300'}`}><ChevronDown size={20} /></div>
-                            </td>
                           </tr>
-                          {isSelected && (
-                            <tr className="bg-slate-50/50 animate-in slide-in-from-top-4 duration-500">
-                               <td colSpan={5} className="p-0">
-                                  <div className="p-6 sm:p-14 space-y-8 sm:space-y-12">
-                                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 sm:gap-12">
-                                        <div className="space-y-6">
-                                           <h5 className="text-[10px] sm:text-[11px] font-black uppercase tracking-[0.2em] text-rose-600 flex items-center gap-3"><Banknote size={16}/> Disbursement Log</h5>
-                                           <div className="space-y-3">
-                                              {s.advanceLogs.map((a: any) => (
-                                                <div key={a.id} className="bg-white p-5 sm:p-7 rounded-[28px] sm:rounded-[36px] border border-rose-100 flex justify-between items-center shadow-sm">
-                                                   <div>
-                                                      <p className="text-[8px] sm:text-[9px] font-black uppercase tracking-[0.1em] text-slate-300 mb-1">{a.date}</p>
-                                                      <p className="text-base sm:text-lg font-black text-slate-800 tracking-tight">{a.reason}</p>
-                                                   </div>
-                                                   <p className="text-xl sm:text-2xl font-black text-rose-600">Rs. {a.amount.toLocaleString()}</p>
-                                                </div>
-                                              ))}
-                                              {s.advanceLogs.length === 0 && <p className="text-[10px] text-slate-400 font-bold p-8 border-2 border-dashed border-slate-200 rounded-[28px] text-center uppercase tracking-widest">No advances detected.</p>}
-                                           </div>
-                                        </div>
-                                        <div className="space-y-6">
-                                           <h5 className="text-[10px] sm:text-[11px] font-black uppercase tracking-[0.2em] text-indigo-600 flex items-center gap-3"><History size={16}/> OT Tracking</h5>
-                                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                                              {s.individualLogs.slice(0, 10).map((l: any) => (
-                                                <div key={l.id} className="bg-white p-4 sm:p-6 rounded-[24px] border border-slate-100 shadow-sm flex justify-between items-center">
-                                                   <div>
-                                                      <p className="text-[8px] font-black uppercase text-slate-300 mb-1">{l.dateKey}</p>
-                                                      <span className="text-lg font-black tracking-tighter text-slate-900">{l.isOvertime ? (l.duration - 8).toFixed(1) : '0'}h OT</span>
-                                                   </div>
-                                                   {l.isOvertime && <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div>}
-                                                </div>
-                                              ))}
-                                           </div>
-                                        </div>
-                                     </div>
-                                  </div>
-                               </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                        );
+                      })}
+                    </tbody>
+                 </table>
+               </div>
             </div>
           )}
         </section>
 
-        {/* Floating Add Form Modal */}
+        {/* Modal: Add Employee */}
         {showAddForm && (
-            <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xl z-[100] flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-500">
-                <div className="bg-white rounded-[40px] sm:rounded-[56px] shadow-2xl w-full max-w-xl p-8 sm:p-16 animate-in zoom-in duration-500 relative overflow-hidden">
-                    <div className="absolute top-0 left-0 w-full h-2.5 bg-gradient-to-r from-indigo-500 to-indigo-700"></div>
-                    <button onClick={() => setShowAddForm(false)} className="absolute top-8 right-8 text-slate-300 hover:text-slate-900 transition-colors bg-slate-100 p-2 rounded-xl"><X size={20} /></button>
-                    <h3 className="text-3xl sm:text-4xl font-black mb-8 sm:mb-12 tracking-tighter uppercase text-slate-900 leading-none">Register New<br/><span className="text-indigo-600">Personnel</span></h3>
-                    <form onSubmit={handleAddEmployee} className="space-y-8 sm:space-y-10">
-                        <ModernInput label="Professional Full Name" required value={newEmp.name} onChange={v => setNewEmp({...newEmp, name: v})} placeholder="Staff Name" />
-                        <ModernInput label="Workforce Role" required value={newEmp.role} onChange={v => setNewEmp({...newEmp, role: v})} placeholder="e.g. Lead Machinist" />
-                        <ModernInput label="Monthly Salary Target (Rs.)" type="number" value={newEmp.baseSalary} onChange={v => setNewEmp({...newEmp, baseSalary: Number(v)})} />
-                        <button type="submit" className="w-full bg-[#020617] text-white font-black py-6 sm:py-7 rounded-[26px] sm:rounded-[32px] uppercase tracking-[0.2em] text-[10px] shadow-xl hover:bg-indigo-600 transition-all active:scale-95">Establish Registry</button>
-                    </form>
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xl z-[100] flex items-center justify-center p-6 animate-in fade-in duration-300">
+             <div className="bg-white dark:bg-slate-900 p-12 rounded-[56px] w-full max-w-2xl relative border border-slate-100 dark:border-white/5 shadow-2xl">
+                <button onClick={() => setShowAddForm(false)} className="absolute top-10 right-10 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-rose-500 transition-colors"><X size={20}/></button>
+                <div className="flex items-center gap-4 mb-10">
+                  <div className="w-14 h-14 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-indigo-600/30">
+                    <UserCheck size={28} />
+                  </div>
+                  <div>
+                    <h3 className="text-3xl font-black uppercase tracking-tighter dark:text-white">Staff Onboarding</h3>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Register New Fleet Member</p>
+                  </div>
                 </div>
-            </div>
+                <form onSubmit={handleAddEmployee} className="space-y-8">
+                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                      <FormInput label="Full Name" required value={newEmp.name} onChange={e => setNewEmp({...newEmp, name: e.target.value})} placeholder="e.g. Michael Smith" />
+                      <FormInput label="Designation" required value={newEmp.role} onChange={e => setNewEmp({...newEmp, role: e.target.value})} placeholder="e.g. Press Operator" />
+                      <FormInput label="Tea Allowance (Rs.)" type="number" required value={newEmp.teaAllowance} onChange={e => setNewEmp({...newEmp, teaAllowance: Number(e.target.value)})} />
+                      <FormInput label="Base Salary (Rs.)" type="number" required value={newEmp.baseSalary} onChange={e => setNewEmp({...newEmp, baseSalary: Number(e.target.value)})} />
+                   </div>
+                   <button type="submit" className="w-full p-8 bg-indigo-600 hover:bg-indigo-500 text-white rounded-[32px] font-black uppercase tracking-[0.4em] text-[11px] shadow-2xl shadow-indigo-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]">Confirm Personnel Registry</button>
+                </form>
+             </div>
+          </div>
         )}
 
-        {/* Floating Advance Modal */}
+        {/* Modal: Advance */}
         {showAdvanceModal && (
-          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xl z-[100] flex items-center justify-center p-4 sm:p-8 animate-in fade-in duration-500">
-              <div className="bg-white rounded-[40px] sm:rounded-[56px] shadow-2xl w-full max-w-lg p-8 sm:p-16 animate-in zoom-in duration-500 relative overflow-hidden">
-                  <div className="absolute top-0 left-0 w-full h-2.5 bg-rose-600"></div>
-                  <button onClick={() => setShowAdvanceModal(null)} className="absolute top-8 right-8 text-slate-300 hover:text-slate-900 bg-slate-100 p-2 rounded-xl"><X size={20} /></button>
-                  <div className="bg-rose-50 w-20 h-20 sm:w-24 sm:h-24 rounded-[30px] sm:rounded-[36px] flex items-center justify-center text-rose-600 mb-8 sm:mb-10 border border-rose-100">
-                    <Banknote size={36} />
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xl z-[100] flex items-center justify-center p-6 animate-in fade-in duration-300">
+             <div className="bg-white dark:bg-slate-900 p-12 rounded-[56px] w-full max-w-lg border border-slate-100 dark:border-white/5 shadow-2xl">
+                <div className="flex items-center gap-4 mb-10">
+                  <div className="w-14 h-14 bg-rose-600 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-rose-600/30">
+                    <Banknote size={28} />
                   </div>
-                  <h3 className="text-3xl sm:text-4xl font-black mb-4 tracking-tighter uppercase text-slate-900 leading-none">Issue Cash<br/><span className="text-rose-600">Advance</span></h3>
-                  <div className="space-y-8 sm:space-y-10">
-                      <div>
-                          <label className="block text-[10px] sm:text-[11px] font-black text-slate-400 uppercase mb-4 tracking-[0.2em] ml-2">Amount (Rs.)</label>
-                          <div className="relative group">
-                             <input type="number" value={advanceAmount} onChange={e => setAdvanceAmount(Number(e.target.value))} className="w-full bg-slate-50 border-3 border-slate-100 rounded-[28px] sm:rounded-[36px] px-8 sm:px-10 py-6 sm:py-8 outline-none focus:border-rose-600 focus:bg-white text-3xl sm:text-5xl font-black text-rose-600 transition-all placeholder:text-rose-100 shadow-inner" autoFocus placeholder="0" />
-                          </div>
-                      </div>
-                      <ModernInput label="Justification" value={advanceReason} onChange={v => setAdvanceReason(v)} placeholder="e.g. Medical, Rent" />
-                      <button onClick={handleAddAdvance} className="w-full bg-rose-600 text-white font-black py-6 sm:py-7 rounded-[26px] sm:rounded-[32px] uppercase tracking-[0.2em] text-[10px] shadow-xl hover:bg-rose-500 transition-all active:scale-95">Commit Payout</button>
+                  <div>
+                    <h3 className="text-3xl font-black uppercase tracking-tighter dark:text-white">Disbursement</h3>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Issue Advance Payment</p>
                   </div>
-              </div>
+                </div>
+                <div className="space-y-8">
+                   <div className="space-y-4">
+                     <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest ml-4">Disbursement Amount (Rs.)</label>
+                     <input type="number" value={advanceAmount} onChange={e => setAdvanceAmount(Number(e.target.value))} className="w-full p-10 text-6xl font-black bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-[40px] text-rose-600 outline-none focus:border-rose-500 transition-all text-center" autoFocus />
+                   </div>
+                   <FormInput label="Memo" placeholder="Purpose of advance..." value={advanceReason} onChange={e => setAdvanceReason(e.target.value)} />
+                   <div className="flex gap-4">
+                      <button onClick={() => setShowAdvanceModal(null)} className="flex-1 p-6 bg-slate-100 dark:bg-slate-800 font-black uppercase text-[10px] tracking-widest text-slate-500 rounded-3xl hover:bg-slate-200 transition-all">Cancel</button>
+                      <button onClick={handleAddAdvance} className="flex-1 p-6 bg-rose-600 text-white font-black uppercase text-[10px] tracking-widest rounded-3xl shadow-xl shadow-rose-600/20 hover:scale-[1.02] transition-all">Finalize Advance</button>
+                   </div>
+                </div>
+             </div>
           </div>
         )}
       </main>
@@ -728,40 +607,27 @@ const App: React.FC = () => {
 };
 
 const NavItem: React.FC<{ active: boolean; icon: React.ReactNode; label: string; onClick: () => void }> = ({ active, icon, label, onClick }) => (
-  <button onClick={onClick} className={`w-full flex items-center gap-6 px-7 sm:px-9 py-5 sm:py-6 rounded-[24px] sm:rounded-[28px] text-[12px] sm:text-[13px] font-black uppercase tracking-[0.2em] transition-all duration-500 relative group ${active ? 'bg-indigo-600 text-white shadow-xl translate-x-2 lg:translate-x-4' : 'text-slate-500 hover:text-white hover:bg-white/5'}`}>
-    <div className={`transition-transform duration-500 shrink-0 ${active ? 'scale-125' : 'group-hover:scale-125'}`}>{icon}</div>
+  <button onClick={onClick} className={`w-full flex items-center gap-5 px-8 py-5 rounded-[24px] text-[13px] font-black uppercase tracking-[0.2em] transition-all duration-500 relative group overflow-hidden ${active ? 'bg-white/5 text-white' : 'text-slate-500 hover:text-white hover:bg-white/5'}`}>
+    {active && <div className="absolute inset-y-0 left-0 w-1.5 bg-indigo-500 shadow-[0_0_20px_rgba(99,102,241,0.5)]"></div>}
+    <span className={`${active ? 'text-indigo-400' : 'group-hover:text-indigo-300'} transition-colors duration-500`}>{icon}</span>
     {label}
-    {active && <div className="absolute right-6 sm:right-8 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white animate-pulse"></div>}
   </button>
 );
 
-const BentoStat: React.FC<{ label: string; value: string | number; subText: string; icon: React.ReactNode; color: string }> = ({ label, value, subText, icon, color }) => (
-  <div className="bg-white p-8 sm:p-10 rounded-[36px] sm:rounded-[56px] shadow-xl border border-slate-200/60 flex items-center justify-between group hover:-translate-y-2 transition-all duration-500 relative overflow-hidden">
-    <div className="relative z-10">
-      <p className="text-slate-400 text-[9px] sm:text-[10px] font-black uppercase tracking-[0.3em] mb-2 sm:mb-3 leading-none">{label}</p>
-      <h4 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tighter mb-1.5 sm:mb-2 leading-none truncate max-w-[150px]">{value}</h4>
-      <p className="text-slate-300 text-[8px] sm:text-[9px] font-bold uppercase tracking-[0.2em] leading-none">{subText}</p>
+const BentoStat: React.FC<{ label: string; value: string | number; icon: React.ReactNode; color: string }> = ({ label, value, icon, color }) => (
+  <div className="bg-white dark:bg-slate-900/40 backdrop-blur-2xl p-10 rounded-[48px] shadow-sm border border-slate-200/60 dark:border-white/5 flex justify-between items-center group hover:scale-[1.02] transition-all duration-500">
+    <div className="space-y-1">
+      <p className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-[0.3em]">{label}</p>
+      <h4 className="text-4xl font-black dark:text-white tracking-tighter leading-none">{value}</h4>
     </div>
-    <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl sm:rounded-[26px] bg-slate-50 text-slate-400 flex items-center justify-center shrink-0 border border-slate-100`}>
-      {React.isValidElement(icon) ? React.cloneElement(icon as React.ReactElement<any>, { size: 28 }) : icon}
-    </div>
+    <div className={`p-5 rounded-3xl bg-slate-50 dark:bg-slate-800 text-slate-400 group-hover:bg-indigo-500 group-hover:text-white transition-all duration-700 shadow-inner`}>{icon}</div>
   </div>
 );
 
-const PolicyBadge: React.FC<{ label: string, value: string, icon: React.ReactNode }> = ({ label, value, icon }) => (
-  <div className="flex justify-between items-center py-4 border-b border-white/5 group/policy">
-    <div className="flex items-center gap-3">
-      <div className="text-indigo-400 shrink-0">{icon}</div>
-      <span className="text-[10px] font-black uppercase tracking-[0.1em] text-slate-500">{label}</span>
-    </div>
-    <span className="text-[10px] font-black uppercase tracking-tighter text-slate-300">{value}</span>
-  </div>
-);
-
-const ModernInput: React.FC<{ label: string, type?: string, value: any, onChange: (v: string) => void, required?: boolean, placeholder?: string }> = ({ label, type = 'text', value, onChange, required, placeholder }) => (
-  <div className="space-y-3 group">
-    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2 group-focus-within:text-indigo-600 transition-colors">{label}</label>
-    <input required={required} type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="w-full bg-slate-50 border-2 sm:border-3 border-slate-100 rounded-[20px] sm:rounded-[28px] px-6 sm:px-10 py-4 sm:py-6 outline-none focus:border-indigo-600 focus:bg-white font-black text-slate-900 transition-all text-sm sm:text-base" />
+const FormInput: React.FC<{ label: string; placeholder?: string; type?: string; required?: boolean; value: any; onChange: (e: any) => void }> = ({ label, placeholder, type = 'text', required, value, onChange }) => (
+  <div className="space-y-3">
+    <label className="block text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-widest ml-4">{label}</label>
+    <input required={required} type={type} placeholder={placeholder} value={value} onChange={onChange} className="w-full p-5 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-3xl outline-none focus:border-indigo-600 dark:text-white transition-all font-bold placeholder:text-slate-300 dark:placeholder:text-slate-700" />
   </div>
 );
 

@@ -11,6 +11,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
+        darkMode: 'class',
         theme: {
           extend: {
             fontFamily: {
@@ -34,12 +35,16 @@
         background: #e2e8f0;
         border-radius: 10px;
       }
+      .dark ::-webkit-scrollbar-thumb {
+        background: #334155;
+      }
       ::-webkit-scrollbar-thumb:hover {
         background: #cbd5e1;
       }
       body {
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        transition: background-color 0.3s ease;
       }
     </style>
 <script type="importmap">
@@ -55,7 +60,7 @@
 }
 </script>
 </head>
-<body class="bg-[#fcfcfd] text-slate-900 font-sans">
+<body class="bg-[#fcfcfd] dark:bg-[#020617] text-slate-900 dark:text-slate-100 font-sans">
     <div id="root"></div>
 </body>
 </html>

@@ -27,7 +27,7 @@ export interface AttendanceRecord {
   entryTime: string; // HH:mm
   exitTime: string; // HH:mm
   duration: number; // calculated hours
-  teaTaken: boolean; // Only relevant if duration > 8
+  teaTakenCount: number; // 0, 1, or 2 based on OT tiers
   isOvertime: boolean;
 }
 
@@ -38,7 +38,7 @@ export interface Employee {
   baseSalary: number;
   hourlyRate: number;
   otRate: number;
-  teaAllowance: number;
+  teaAllowance: number; // Custom per employee
   pendingHours: number;
   status: EmployeeStatus;
   dailyTeaTaken: boolean;
