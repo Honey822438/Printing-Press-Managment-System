@@ -38,10 +38,30 @@ export interface Employee {
   baseSalary: number;
   hourlyRate: number;
   otRate: number;
-  teaAllowance: number; // Custom per employee
+  teaAllowance: number;
   pendingHours: number;
   status: EmployeeStatus;
   dailyTeaTaken: boolean;
+}
+
+export interface CashbookEntry {
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  type: 'IN' | 'OUT';
+  source?: 'CLIENT_PAYMENT' | 'GENERAL' | 'EXPENSE';
+}
+
+export interface ClientOrder {
+  id: string;
+  clientName: string;
+  companyName: string;
+  orderQuantity: number;
+  orderValue: number;
+  paidAmount: number;
+  date: string;
+  status: 'PENDING' | 'COMPLETED' | 'PAID';
 }
 
 export interface SystemConfig {
