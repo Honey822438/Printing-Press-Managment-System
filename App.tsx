@@ -211,24 +211,21 @@ const App: React.FC = () => {
     const doc = new jsPDF('l', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
     
-    // Header Styling
-    // Using hex strings to ensure compatibility with jsPDF type definitions (RGB components can cause issues)
-    doc.setFillColor('#4f46e5'); // Indigo 600
+    doc.setFillColor('#4f46e5');
     doc.rect(0, 0, pageWidth, 40, 'F');
     
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor('#ffffff'); // White
+    doc.setTextColor('#ffffff');
     doc.setFontSize(24);
     doc.text('BOSS PRINT ENTERPRISE', 20, 25);
     
     doc.setFontSize(10);
     doc.text(`PAYROLL SETTLEMENT LEDGER • PERIOD: ${selectedDate}`, 20, 33);
     
-    // Table Header
     let y = 55;
-    doc.setFillColor('#f8fafc'); // Slate 50
+    doc.setFillColor('#f8fafc');
     doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
-    doc.setTextColor('#64748b'); // Slate 400
+    doc.setTextColor('#64748b');
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     
@@ -242,8 +239,7 @@ const App: React.FC = () => {
     
     y += 10;
     
-    // Rows
-    doc.setTextColor('#0f172a'); // Slate 900
+    doc.setTextColor('#0f172a');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     
@@ -251,9 +247,8 @@ const App: React.FC = () => {
       const s = payrollStats[emp.id] || { basicPay: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
       const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
       
-      // Zebra striping
       if (index % 2 === 0) {
-        doc.setFillColor('#fafafa'); // Neutral 50
+        doc.setFillColor('#fafafa');
         doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
       }
       
@@ -264,28 +259,27 @@ const App: React.FC = () => {
       doc.text(`${s.totalOT.toFixed(1)}h`, 90, y);
       doc.text(`Rs. ${Math.round(s.otBonus).toLocaleString()}`, 115, y);
       doc.text(`Rs. ${Math.round(s.teaBenefits).toLocaleString()}`, 145, y);
-      doc.setTextColor('#e11d48'); // Rose 600
+      doc.setTextColor('#e11d48');
       doc.text(`-Rs. ${s.advancesTotal.toLocaleString()}`, 180, y);
       
-      doc.setTextColor('#059669'); // Emerald 600
+      doc.setTextColor('#059669');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
       doc.text(`Rs. ${Math.round(net).toLocaleString()}`, pageWidth - 50, y);
       
-      doc.setTextColor('#0f172a'); // Reset (Slate 900)
+      doc.setTextColor('#0f172a');
       doc.setFontSize(9);
       y += 10;
 
-      // Page break check
       if (y > 180) {
-        doc.addPage('l', 'mm', 'a4');
+        // Fix for addPage: remove extra 'mm' argument as addPage expects (format?, orientation?) or (orientation?, format?)
+        doc.addPage('a4', 'l');
         y = 30;
       }
     });
 
-    // Footer
     doc.setFontSize(8);
-    doc.setTextColor('#94a3b8'); // Slate 400
+    doc.setTextColor('#94a3b8');
     doc.text(`Generated on ${new Date().toLocaleString()} • Confidential Internal Document`, pageWidth / 2, 200, { align: 'center' });
     
     doc.save(`BossPrint_Payroll_${selectedDate}.pdf`);
@@ -307,15 +301,15 @@ const App: React.FC = () => {
   if (!currentUser) return <AuthUI onLoginSuccess={user => setCurrentUser(user)} />;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#fcfcfd] dark:bg-[#020617] text-slate-900 dark:text-slate-100 font-sans transition-colors duration-500 overflow-hidden">
+    <div className="min-h-screen flex flex-col bg-[#fcfcfd] dark:bg-[#020617] text-slate-900 dark:text-slate-100 font-sans transition-colors duration-500 overflow-x-hidden">
       
       {/* HEADER */}
-      <header className="sticky top-0 z-50 bg-white/80 dark:bg-[#020617]/80 backdrop-blur-xl border-b border-slate-200/60 dark:border-white/5 px-6 py-4 flex items-center justify-between">
+      <header className="sticky top-0 z-50 bg-white/80 dark:bg-[#020617]/80 backdrop-blur-xl border-b border-slate-200/60 dark:border-white/5 px-4 sm:px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3 cursor-pointer" onClick={() => handleTabChange('home')}>
           <div className="p-2 bg-indigo-600 rounded-lg shadow-lg shadow-indigo-600/20"><Printer size={18} className="text-white" /></div>
-          <h1 className="font-black text-lg uppercase tracking-tight">BOSS<span className="text-indigo-600 dark:text-indigo-400">PRINT</span></h1>
+          <h1 className="font-black text-base sm:text-lg uppercase tracking-tight">BOSS<span className="text-indigo-600 dark:text-indigo-400">PRINT</span></h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button onClick={() => setIsDarkMode(!isDarkMode)} className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 transition-all">
             {isDarkMode ? <Sun size={18} className="text-amber-400" /> : <Moon size={18} className="text-indigo-600" />}
           </button>
@@ -328,49 +322,49 @@ const App: React.FC = () => {
       {/* SIDEBAR */}
       <div className={`fixed inset-0 z-[100] transition-opacity duration-500 ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
         <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-md" onClick={() => setIsSidebarOpen(false)}></div>
-        <aside className={`absolute top-0 right-0 bottom-0 w-72 bg-white dark:bg-[#020617] shadow-2xl transition-transform duration-500 transform ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}>
-          <div className="p-8 h-full flex flex-col">
-            <div className="flex justify-between items-center mb-10">
+        <aside className={`absolute top-0 right-0 bottom-0 w-72 sm:w-80 bg-white dark:bg-[#020617] shadow-2xl transition-transform duration-500 transform ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+          <div className="p-6 sm:p-8 h-full flex flex-col">
+            <div className="flex justify-between items-center mb-8">
               <p className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">Navigate</p>
               <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:text-rose-500 transition-colors"><X size={24}/></button>
             </div>
-            <nav className="space-y-3 flex-1">
+            <nav className="space-y-2 flex-1 overflow-y-auto no-scrollbar">
               <NavItem active={activeTab === 'home'} icon={<Sparkles size={18}/>} label="Home" onClick={() => handleTabChange('home')} />
               <NavItem active={activeTab === 'dashboard'} icon={<LayoutDashboard size={18}/>} label="Dashboard" onClick={() => handleTabChange('dashboard')} />
               <NavItem active={activeTab === 'attendance'} icon={<Timer size={18}/>} label="Attendance" onClick={() => handleTabChange('attendance')} />
-              <NavItem active={activeTab === 'employees'} icon={<Users size={18}/>} label="Staff" onClick={() => handleTabChange('employees')} />
+              <NavItem active={activeTab === 'employees'} icon={<Users size={18}/>} label="Staff Registry" onClick={() => handleTabChange('employees')} />
               <NavItem active={activeTab === 'salary'} icon={<CreditCard size={18}/>} label="Payroll" onClick={() => handleTabChange('salary')} />
               <NavItem active={activeTab === 'cashbook'} icon={<Wallet size={18}/>} label="Cashbook" onClick={() => handleTabChange('cashbook')} />
               <NavItem active={activeTab === 'clients'} icon={<Briefcase size={18}/>} label="Clients" onClick={() => handleTabChange('clients')} />
             </nav>
-            <button onClick={() => { sessionStorage.removeItem('print_user'); setCurrentUser(null); }} className="w-full p-4 bg-rose-500/10 text-rose-500 font-black text-[10px] uppercase tracking-widest rounded-2xl mt-8">Sign Out</button>
+            <button onClick={() => { sessionStorage.removeItem('print_user'); setCurrentUser(null); }} className="w-full p-4 bg-rose-500/10 text-rose-500 font-black text-[10px] uppercase tracking-widest rounded-2xl mt-8 mb-4">Sign Out</button>
           </div>
         </aside>
       </div>
 
       {/* MAIN CONTENT */}
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 overflow-y-auto overflow-x-hidden">
         {activeTab === 'home' ? (
-          <div className="relative min-h-[calc(100vh-80px)] flex flex-col items-center justify-center py-10 px-6">
+          <div className="relative min-h-[calc(100vh-80px)] flex flex-col items-center justify-center py-6 sm:py-10 px-4 sm:px-6">
             <div className="absolute inset-0 z-0 overflow-hidden">
               <div className="absolute inset-0 bg-cover bg-center transition-transform duration-[60s] scale-110 animate-slow-zoom" style={{ backgroundImage: `url('https://images.unsplash.com/photo-1562654501-a0ccc0af3fb1?auto=format&fit=crop&q=80&w=2500')` }} />
               <div className="absolute inset-0 bg-gradient-to-t from-[#020617] via-slate-900/60 to-slate-900/40" />
             </div>
 
-            <div className="relative z-10 text-center space-y-12 max-w-7xl">
-              <div className="space-y-4">
+            <div className="relative z-10 text-center space-y-8 sm:space-y-12 max-w-7xl w-full">
+              <div className="space-y-4 px-4">
                 <div className="inline-flex items-center gap-2 px-6 py-2 bg-white/5 backdrop-blur-xl border border-white/20 rounded-full animate-in fade-in slide-in-from-top-4 duration-700">
                   <Layers size={16} className="text-cyan-400" />
                   <span className="text-[10px] font-black uppercase tracking-[0.4em] text-white">Advanced Control</span>
                 </div>
-                <h2 className="text-4xl md:text-5xl font-black tracking-tightest leading-tight text-white uppercase drop-shadow-2xl">
+                <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tightest leading-tight text-white uppercase drop-shadow-2xl">
                   Welcome to<br/>
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-magenta-400 to-yellow-400">Printing Press</span>
                 </h2>
               </div>
 
-              {/* HORIZONTAL BUTTON ROW */}
-              <div className="flex flex-row overflow-x-auto gap-4 md:gap-6 max-w-full mx-auto px-4 py-8 no-scrollbar scroll-smooth snap-x snap-mandatory">
+              {/* HORIZONTAL BUTTON ROW - Mobile Optimized */}
+              <div className="w-full overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory flex gap-4 sm:gap-6 px-4 py-8 items-center justify-start lg:justify-center">
                 <HomeCard icon={<LayoutDashboard size={28}/>} label="DASHBOARD" onClick={() => handleTabChange('dashboard')} color="cyan" />
                 <HomeCard icon={<Timer size={28}/>} label="LOG SHIFTS" onClick={() => handleTabChange('attendance')} color="magenta" />
                 <HomeCard icon={<Users size={28}/>} label="STAFF" onClick={() => handleTabChange('employees')} color="yellow" />
@@ -381,40 +375,40 @@ const App: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="p-6 md:p-8 space-y-8 max-w-screen-xl mx-auto">
+          <div className="p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 max-w-screen-xl mx-auto">
             <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-              <div className="space-y-2 text-left">
+              <div className="space-y-2 text-left w-full md:w-auto">
                 <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-400 flex items-center gap-2">
                   <Target size={14} className="text-indigo-600 animate-pulse" />
                   Terminal • {selectedDate}
                 </p>
-                <h2 className="text-4xl md:text-5xl font-black tracking-tighter text-slate-900 dark:text-white uppercase leading-none">{activeTab}</h2>
+                <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tighter text-slate-900 dark:text-white uppercase leading-none">{activeTab}</h2>
               </div>
               
-              <div className="flex flex-wrap gap-4 w-full md:w-auto">
+              <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                  {activeTab === 'cashbook' && (
-                   <button onClick={() => setShowCashbookModal(true)} className="bg-rose-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                   <button onClick={() => setShowCashbookModal(true)} className="flex-1 md:flex-none justify-center bg-rose-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
                      <Plus size={16} /> Add Entry
                    </button>
                  )}
                  {activeTab === 'clients' && (
-                   <button onClick={() => setShowOrderModal(true)} className="bg-cyan-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                   <button onClick={() => setShowOrderModal(true)} className="flex-1 md:flex-none justify-center bg-cyan-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
                      <Plus size={16} /> New Order
                    </button>
                  )}
                  {activeTab === 'employees' && (
-                   <button onClick={() => setShowAddForm(true)} className="bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                   <button onClick={() => setShowAddForm(true)} className="flex-1 md:flex-none justify-center bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
                      <Plus size={16} /> Register Staff
                    </button>
                  )}
                  {(['attendance', 'cashbook', 'clients'].includes(activeTab)) && (
-                   <div className="flex items-center bg-white dark:bg-slate-900/50 backdrop-blur-xl border border-slate-200/60 dark:border-white/5 rounded-xl p-1.5 shadow-xl">
-                      <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()-1); setSelectedDate(getDateKey(c.getTime())); }} className="p-2.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors rounded-lg"><ChevronLeft size={18} /></button>
-                      <div className="px-4 border-x border-slate-100 dark:border-white/5 flex items-center gap-2 text-indigo-600">
+                   <div className="flex items-center w-full md:w-auto bg-white dark:bg-slate-900/50 backdrop-blur-xl border border-slate-200/60 dark:border-white/5 rounded-xl p-1 shadow-xl">
+                      <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()-1); setSelectedDate(getDateKey(c.getTime())); }} className="flex-1 md:flex-none p-3 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors rounded-lg flex justify-center"><ChevronLeft size={18} /></button>
+                      <div className="flex-grow md:flex-none px-4 border-x border-slate-100 dark:border-white/5 flex items-center justify-center gap-2 text-indigo-600">
                         <Calendar size={16} />
                         <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="font-black text-xs uppercase bg-transparent outline-none cursor-pointer dark:text-white" />
                       </div>
-                      <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()+1); setSelectedDate(getDateKey(c.getTime())); }} className="p-2.5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors rounded-lg"><ChevronRight size={18} /></button>
+                      <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()+1); setSelectedDate(getDateKey(c.getTime())); }} className="flex-1 md:flex-none p-3 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors rounded-lg flex justify-center"><ChevronRight size={18} /></button>
                    </div>
                  )}
               </div>
@@ -422,7 +416,7 @@ const App: React.FC = () => {
 
             {/* DASHBOARD VIEW */}
             {activeTab === 'dashboard' && (
-               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                   <BentoStat label="Personnel" value={records.filter(r => r.dateKey === selectedDate).length} icon={<Users size={20}/>} />
                   <BentoStat label="Funds" value={`Rs. ${dailyCashStats.balance.toLocaleString()}`} icon={<Wallet size={20}/>} />
                   <BentoStat label="OT Logs" value={`${employees.reduce((a, e) => a + (payrollStats[e.id]?.totalOT || 0), 0).toFixed(1)}h`} icon={<Timer size={20}/>} />
@@ -432,46 +426,48 @@ const App: React.FC = () => {
 
             {/* CASHBOOK VIEW */}
             {activeTab === 'cashbook' && (
-              <div className="space-y-8">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                   <div className="p-6 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-1">
+              <div className="space-y-6 sm:space-y-8">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                   <div className="p-4 sm:p-6 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-1">
                      <p className="text-[8px] font-black uppercase text-emerald-600 tracking-widest">Inflow</p>
-                     <p className="text-3xl font-black text-emerald-600 tracking-tightest">Rs. {dailyCashStats.income.toLocaleString()}</p>
+                     <p className="text-2xl sm:text-3xl font-black text-emerald-600 tracking-tightest">Rs. {dailyCashStats.income.toLocaleString()}</p>
                    </div>
-                   <div className="p-6 rounded-2xl bg-rose-500/10 border border-rose-500/20 space-y-1">
+                   <div className="p-4 sm:p-6 rounded-2xl bg-rose-500/10 border border-rose-500/20 space-y-1">
                      <p className="text-[8px] font-black uppercase text-rose-600 tracking-widest">Outflow</p>
-                     <p className="text-3xl font-black text-rose-600 tracking-tightest">Rs. {dailyCashStats.expense.toLocaleString()}</p>
+                     <p className="text-2xl sm:text-3xl font-black text-rose-600 tracking-tightest">Rs. {dailyCashStats.expense.toLocaleString()}</p>
                    </div>
-                   <div className="p-6 rounded-2xl bg-indigo-600 text-white shadow-lg space-y-1">
+                   <div className="p-4 sm:p-6 rounded-2xl bg-indigo-600 text-white shadow-lg space-y-1">
                      <p className="text-[8px] font-black uppercase tracking-widest opacity-60">Balance</p>
-                     <p className="text-3xl font-black tracking-tightest">Rs. {dailyCashStats.balance.toLocaleString()}</p>
+                     <p className="text-2xl sm:text-3xl font-black tracking-tightest">Rs. {dailyCashStats.balance.toLocaleString()}</p>
                    </div>
                 </div>
                 <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-xl overflow-hidden">
-                   <table className="w-full text-left">
-                     <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
-                       <tr><th className="px-6 py-4">Transaction</th><th className="px-6 py-4 text-center">Amount</th><th className="px-6 py-4 text-center">Status</th><th className="px-6 py-4 text-right">Del</th></tr>
-                     </thead>
-                     <tbody className="divide-y divide-slate-50 dark:divide-white/5">
-                        {cashbook.filter(e => e.date === selectedDate).map(entry => (
-                          <tr key={entry.id} className="group hover:bg-slate-50/40 transition-all">
-                            <td className="px-6 py-4">
-                              <p className="font-black text-sm uppercase tracking-tight">{entry.description}</p>
-                              <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{entry.source || 'General'}</p>
-                            </td>
-                            <td className={`px-6 py-4 text-center font-black text-lg ${entry.type === 'IN' ? 'text-emerald-500' : 'text-rose-500'}`}>Rs. {entry.amount.toLocaleString()}</td>
-                            <td className="px-6 py-4 text-center">
-                              <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${entry.type === 'IN' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}`}>
-                                {entry.type === 'IN' ? <ArrowDownLeft size={10}/> : <ArrowUpRight size={10}/>} {entry.type}
-                              </span>
-                            </td>
-                            <td className="px-6 py-4 text-right">
-                              <button onClick={() => db.deleteCashbookEntry(entry.id).then(() => setCashbook(c => c.filter(x => x.id !== entry.id)))} className="p-2 text-slate-300 hover:text-rose-500 transition-all opacity-0 group-hover:opacity-100"><Trash2 size={16}/></button>
-                            </td>
-                          </tr>
-                        ))}
-                     </tbody>
-                   </table>
+                   <div className="overflow-x-auto no-scrollbar">
+                     <table className="w-full text-left min-w-[600px]">
+                       <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
+                         <tr><th className="px-6 py-4">Transaction</th><th className="px-6 py-4 text-center">Amount</th><th className="px-6 py-4 text-center">Status</th><th className="px-6 py-4 text-right">Del</th></tr>
+                       </thead>
+                       <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                          {cashbook.filter(e => e.date === selectedDate).map(entry => (
+                            <tr key={entry.id} className="group hover:bg-slate-50/40 transition-all">
+                              <td className="px-6 py-4">
+                                <p className="font-black text-sm uppercase tracking-tight">{entry.description}</p>
+                                <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{entry.source || 'General'}</p>
+                              </td>
+                              <td className={`px-6 py-4 text-center font-black text-lg ${entry.type === 'IN' ? 'text-emerald-500' : 'text-rose-500'}`}>Rs. {entry.amount.toLocaleString()}</td>
+                              <td className="px-6 py-4 text-center">
+                                <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${entry.type === 'IN' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}`}>
+                                  {entry.type === 'IN' ? <ArrowDownLeft size={10}/> : <ArrowUpRight size={10}/>} {entry.type}
+                                </span>
+                              </td>
+                              <td className="px-6 py-4 text-right">
+                                <button onClick={() => db.deleteCashbookEntry(entry.id).then(() => setCashbook(c => c.filter(x => x.id !== entry.id)))} className="p-2 text-slate-300 hover:text-rose-500 transition-all opacity-0 group-hover:opacity-100"><Trash2 size={16}/></button>
+                              </td>
+                            </tr>
+                          ))}
+                       </tbody>
+                     </table>
+                   </div>
                 </div>
               </div>
             )}
@@ -479,100 +475,106 @@ const App: React.FC = () => {
             {/* STAFF REGISTRY VIEW */}
             {activeTab === 'employees' && (
               <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-xl overflow-hidden">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
-                    <tr><th className="px-6 py-4">Operator Name</th><th className="px-6 py-4">Role</th><th className="px-6 py-4">Base Salary</th><th className="px-6 py-4 text-right">Manage</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50 dark:divide-white/5">
-                    {employees.map(emp => (
-                      <tr key={emp.id} className="group hover:bg-slate-50/40 transition-all">
-                        <td className="px-6 py-5 font-black text-base uppercase tracking-tight">{emp.name}</td>
-                        <td className="px-6 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">{emp.role}</td>
-                        <td className="px-6 py-5 font-black text-lg text-indigo-600">Rs. {emp.baseSalary.toLocaleString()}</td>
-                        <td className="px-6 py-5 text-right">
-                          <button onClick={() => db.deleteEmployee(emp.id).then(() => setEmployees(e => e.filter(x => x.id !== emp.id)))} className="p-2.5 bg-slate-50 dark:bg-slate-800 rounded-lg text-slate-300 hover:text-rose-500 transition-all">
-                            <Trash2 size={16}/>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto no-scrollbar">
+                  <table className="w-full text-left min-w-[500px]">
+                    <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
+                      <tr><th className="px-6 py-4">Operator Name</th><th className="px-6 py-4">Role</th><th className="px-6 py-4">Base Salary</th><th className="px-6 py-4 text-right">Manage</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                      {employees.map(emp => (
+                        <tr key={emp.id} className="group hover:bg-slate-50/40 transition-all">
+                          <td className="px-6 py-5 font-black text-base uppercase tracking-tight">{emp.name}</td>
+                          <td className="px-6 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">{emp.role}</td>
+                          <td className="px-6 py-5 font-black text-lg text-indigo-600">Rs. {emp.baseSalary.toLocaleString()}</td>
+                          <td className="px-6 py-5 text-right">
+                            <button onClick={() => db.deleteEmployee(emp.id).then(() => setEmployees(e => e.filter(x => x.id !== emp.id)))} className="p-2.5 bg-slate-50 dark:bg-slate-800 rounded-lg text-slate-300 hover:text-rose-500 transition-all">
+                              <Trash2 size={16}/>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
             {/* CLIENTS VIEW */}
             {activeTab === 'clients' && (
               <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-xl overflow-hidden">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
-                    <tr><th className="px-6 py-4">Account Entity</th><th className="px-6 py-4">Qty</th><th className="px-6 py-4">Worth</th><th className="px-6 py-4 text-center">Status</th><th className="px-6 py-4 text-right">Action</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50 dark:divide-white/5">
-                    {orders.map(order => (
-                      <tr key={order.id} className="group hover:bg-slate-50/40 transition-all">
-                        <td className="px-6 py-5">
-                          <p className="font-black text-base uppercase tracking-tight">{order.companyName}</p>
-                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-0.5">ATTN: {order.clientName}</p>
-                        </td>
-                        <td className="px-6 py-5 font-black text-sm">{order.orderQuantity.toLocaleString()}</td>
-                        <td className="px-6 py-5">
-                          <p className="font-black text-base text-indigo-600">Rs. {order.orderValue.toLocaleString()}</p>
-                          <p className="text-[8px] font-black text-emerald-500 uppercase tracking-widest mt-0.5">Paid: {order.paidAmount.toLocaleString()}</p>
-                        </td>
-                        <td className="px-6 py-5 text-center">
-                          <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${order.status === 'PAID' ? 'bg-emerald-500 text-white' : 'bg-amber-500/10 text-amber-600'}`}>
-                            {order.status === 'PAID' ? <Check size={12}/> : <Timer size={12}/>} {order.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-5 text-right">
-                          <div className="flex justify-end gap-2">
-                            {order.status !== 'PAID' && (
-                              <button onClick={() => setSelectedOrderForPayment(order)} className="px-3 py-1.5 bg-emerald-500 text-white rounded-lg font-black text-[8px] uppercase tracking-widest">Pay</button>
-                            )}
-                            <button onClick={() => db.deleteClientOrder(order.id).then(() => setOrders(o => o.filter(x => x.id !== order.id)))} className="p-2 text-slate-200 hover:text-rose-500"><Trash2 size={16}/></button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto no-scrollbar">
+                  <table className="w-full text-left min-w-[700px]">
+                    <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
+                      <tr><th className="px-6 py-4">Account Entity</th><th className="px-6 py-4">Qty</th><th className="px-6 py-4">Worth</th><th className="px-6 py-4 text-center">Status</th><th className="px-6 py-4 text-right">Action</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                      {orders.map(order => (
+                        <tr key={order.id} className="group hover:bg-slate-50/40 transition-all">
+                          <td className="px-6 py-5">
+                            <p className="font-black text-base uppercase tracking-tight">{order.companyName}</p>
+                            <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-0.5">ATTN: {order.clientName}</p>
+                          </td>
+                          <td className="px-6 py-5 font-black text-sm">{order.orderQuantity.toLocaleString()}</td>
+                          <td className="px-6 py-5">
+                            <p className="font-black text-base text-indigo-600">Rs. {order.orderValue.toLocaleString()}</p>
+                            <p className="text-[8px] font-black text-emerald-500 uppercase tracking-widest mt-0.5">Paid: {order.paidAmount.toLocaleString()}</p>
+                          </td>
+                          <td className="px-6 py-5 text-center">
+                            <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${order.status === 'PAID' ? 'bg-emerald-500 text-white' : 'bg-amber-500/10 text-amber-600'}`}>
+                              {order.status === 'PAID' ? <Check size={12}/> : <Timer size={12}/>} {order.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-5 text-right">
+                            <div className="flex justify-end gap-2">
+                              {order.status !== 'PAID' && (
+                                <button onClick={() => setSelectedOrderForPayment(order)} className="px-3 py-1.5 bg-emerald-500 text-white rounded-lg font-black text-[8px] uppercase tracking-widest">Pay</button>
+                              )}
+                              <button onClick={() => db.deleteClientOrder(order.id).then(() => setOrders(o => o.filter(x => x.id !== order.id)))} className="p-2 text-slate-200 hover:text-rose-500"><Trash2 size={16}/></button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
             {/* PAYROLL VIEW */}
             {activeTab === 'salary' && (
               <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-xl overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-100 dark:border-white/5 flex justify-between items-center bg-slate-50/30">
+                <div className="px-6 py-4 border-b border-slate-100 dark:border-white/5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50/30">
                   <h3 className="text-sm font-black uppercase tracking-widest">Payroll Settlement</h3>
-                  <button onClick={handleExportPDF} className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center gap-2"><Download size={14}/> PDF Report</button>
+                  <button onClick={handleExportPDF} className="w-full sm:w-auto px-4 py-2 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2"><Download size={14}/> PDF Report</button>
                 </div>
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100">
-                    <tr><th className="px-6 py-4">Operator</th><th className="px-6 py-4">Base</th><th className="px-6 py-4">OT</th><th className="px-6 py-4">Advances</th><th className="px-6 py-4">Net Payable</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50 dark:divide-white/5">
-                    {employees.map(emp => {
-                      const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
-                      const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
-                      return (
-                        <tr key={emp.id} className="hover:bg-slate-50/30 transition-all">
-                          <td className="px-6 py-5 font-black text-sm uppercase">{emp.name}</td>
-                          <td className="px-6 py-5 text-xs text-slate-500">Rs. {Math.round(s.basicPay).toLocaleString()}</td>
-                          <td className="px-6 py-5 font-bold text-indigo-500 text-xs">Rs. {Math.round(s.otBonus).toLocaleString()}</td>
-                          <td className="px-6 py-5 text-rose-500 font-bold text-xs">Rs. {s.advancesTotal.toLocaleString()}</td>
-                          <td className="px-6 py-5"><span className="px-4 py-2 bg-emerald-500 text-white rounded-lg font-black text-base shadow-md shadow-emerald-500/10">Rs. {Math.round(net).toLocaleString()}</span></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto no-scrollbar">
+                  <table className="w-full text-left min-w-[700px]">
+                    <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100">
+                      <tr><th className="px-6 py-4">Operator</th><th className="px-6 py-4">Base</th><th className="px-6 py-4">OT</th><th className="px-6 py-4">Advances</th><th className="px-6 py-4">Net Payable</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50 dark:divide-white/5">
+                      {employees.map(emp => {
+                        const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
+                        const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
+                        return (
+                          <tr key={emp.id} className="hover:bg-slate-50/30 transition-all">
+                            <td className="px-6 py-5 font-black text-sm uppercase">{emp.name}</td>
+                            <td className="px-6 py-5 text-xs text-slate-500">Rs. {Math.round(s.basicPay).toLocaleString()}</td>
+                            <td className="px-6 py-5 font-bold text-indigo-500 text-xs">Rs. {Math.round(s.otBonus).toLocaleString()}</td>
+                            <td className="px-6 py-5 text-rose-500 font-bold text-xs">Rs. {s.advancesTotal.toLocaleString()}</td>
+                            <td className="px-6 py-5"><span className="px-4 py-2 bg-emerald-500 text-white rounded-lg font-black text-base shadow-md shadow-emerald-500/10 whitespace-nowrap">Rs. {Math.round(net).toLocaleString()}</span></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
             {/* ATTENDANCE VIEW */}
             {activeTab === 'attendance' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {employees.map((emp) => (
                   <EmployeeCard 
                     key={emp.id}
@@ -590,40 +592,43 @@ const App: React.FC = () => {
                     onAddAdvance={(empId) => setShowAdvanceModal({empId})}
                   />
                 ))}
+                {employees.length === 0 && (
+                  <div className="col-span-full py-20 text-center opacity-20 font-black uppercase tracking-[0.4em] text-sm">No personnel listed</div>
+                )}
               </div>
             )}
           </div>
         )}
       </main>
 
-      {/* MODALS */}
+      {/* MODALS - Fully responsive */}
       {showAddForm && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-6">
-           <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl w-full max-w-lg border border-white/10 shadow-2xl relative">
-              <button onClick={() => setShowAddForm(false)} className="absolute top-6 right-6 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
-              <h3 className="text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-500">Register Staff</h3>
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
+           <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-lg border border-white/10 shadow-2xl relative max-h-[90vh] overflow-y-auto no-scrollbar">
+              <button onClick={() => setShowAddForm(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-500">Register Staff</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <FormInput label="Full Name" value={newEmp.name} onChange={e => setNewEmp({...newEmp, name: e.target.value})} placeholder="Operator Name" />
                 <FormInput label="Role" value={newEmp.role} onChange={e => setNewEmp({...newEmp, role: e.target.value})} placeholder="Designation" />
                 <FormInput label="Salary" type="number" value={newEmp.baseSalary} onChange={e => setNewEmp({...newEmp, baseSalary: Number(e.target.value)})} />
                 <FormInput label="Tea Alw" type="number" value={newEmp.teaAllowance} onChange={e => setNewEmp({...newEmp, teaAllowance: Number(e.target.value)})} />
               </div>
-              <button onClick={handleAddEmployee} className="w-full py-3.5 bg-indigo-600 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg">Confirm Enrollment</button>
+              <button onClick={handleAddEmployee} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg active:scale-95 transition-all">Confirm Enrollment</button>
            </div>
         </div>
       )}
 
       {showCashbookModal && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-6">
-           <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl w-full max-w-md border border-white/10 shadow-2xl relative">
-              <button onClick={() => setShowCashbookModal(false)} className="absolute top-6 right-6 p-2 text-slate-400 hover:text-rose-500 transition-colors"><X size={24}/></button>
-              <h3 className="text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-500">Cash Record</h3>
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
+           <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-md border border-white/10 shadow-2xl relative">
+              <button onClick={() => setShowCashbookModal(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500 transition-colors"><X size={24}/></button>
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-500">Cash Record</h3>
               <div className="space-y-4">
                 <FormInput label="Transaction" placeholder="Description" value={newEntry.description} onChange={e => setNewEntry({...newEntry, description: e.target.value})} />
                 <FormInput label="Amount (Rs.)" type="number" value={newEntry.amount} onChange={e => setNewEntry({...newEntry, amount: Number(e.target.value)})} />
                 <div className="space-y-3">
                   <label className="block text-[8px] font-black uppercase text-slate-400 tracking-widest ml-4">Entry Type</label>
-                  <div className="flex gap-4">
+                  <div className="flex gap-2 sm:gap-4">
                     <button onClick={() => setNewEntry({...newEntry, type: 'IN'})} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${newEntry.type === 'IN' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Inbound</button>
                     <button onClick={() => setNewEntry({...newEntry, type: 'OUT'})} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${newEntry.type === 'OUT' ? 'bg-rose-500 border-rose-500 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Outbound</button>
                   </div>
@@ -635,10 +640,10 @@ const App: React.FC = () => {
       )}
 
       {selectedOrderForPayment && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-6 text-center">
-           <div className="bg-white dark:bg-slate-900 p-10 rounded-3xl w-full max-sm border border-white/10 shadow-2xl relative">
-              <h3 className="text-2xl font-black uppercase tracking-tightest mb-3">Sync Payment</h3>
-              <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px]">{selectedOrderForPayment.companyName}</p>
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4 text-center">
+           <div className="bg-white dark:bg-slate-900 p-8 sm:p-10 rounded-3xl w-full max-w-sm border border-white/10 shadow-2xl relative">
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-3">Sync Payment</h3>
+              <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px] truncate">{selectedOrderForPayment.companyName}</p>
               <div className="space-y-6">
                 <FormInput label="Sum (Rs.)" type="number" value={paymentAmount} onChange={e => setPaymentAmount(Number(e.target.value))} />
                 <div className="flex gap-3">
@@ -651,9 +656,9 @@ const App: React.FC = () => {
       )}
 
       {showAdvanceModal && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-6">
-           <div className="bg-white dark:bg-slate-900 p-10 rounded-3xl w-full max-sm border border-white/10 shadow-2xl relative">
-              <h3 className="text-2xl font-black uppercase tracking-tightest mb-6 text-rose-600">Disburse Funds</h3>
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
+           <div className="bg-white dark:bg-slate-900 p-8 sm:p-10 rounded-3xl w-full max-w-sm border border-white/10 shadow-2xl relative">
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-rose-600">Disburse Funds</h3>
               <FormInput label="Amount (Rs.)" type="number" value={advanceAmount} onChange={e => setAdvanceAmount(Number(e.target.value))} />
               <div className="flex gap-3 mt-8">
                 <button onClick={() => setShowAdvanceModal(null)} className="flex-1 py-3 bg-slate-50 dark:bg-slate-800 rounded-xl font-black uppercase text-[9px] tracking-widest text-slate-400">Abort</button>
@@ -664,10 +669,10 @@ const App: React.FC = () => {
       )}
 
       {showOrderModal && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-6">
-           <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl w-full max-w-lg border border-white/10 shadow-2xl relative">
-              <button onClick={() => setShowOrderModal(false)} className="absolute top-6 right-6 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
-              <h3 className="text-2xl font-black uppercase tracking-tightest mb-6 text-cyan-500">Order Logic</h3>
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
+           <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-lg border border-white/10 shadow-2xl relative max-h-[90vh] overflow-y-auto no-scrollbar">
+              <button onClick={() => setShowOrderModal(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-cyan-500">Order Logic</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <FormInput label="Account" value={newOrder.clientName} onChange={e => setNewOrder({...newOrder, clientName: e.target.value})} />
                 <FormInput label="Company" value={newOrder.companyName} onChange={e => setNewOrder({...newOrder, companyName: e.target.value})} />
@@ -687,13 +692,17 @@ const App: React.FC = () => {
         .tracking-tightest { letter-spacing: -0.04em; }
         input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); cursor: pointer; }
         .dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
+        
+        /* Smooth Snapping for HomeCards */
+        .snap-x { scroll-snap-type: x mandatory; }
+        .snap-center { scroll-snap-align: center; }
       `}</style>
     </div>
   );
 };
 
 const NavItem: React.FC<{ active: boolean; icon: React.ReactNode; label: string; onClick: () => void }> = ({ active, icon, label, onClick }) => (
-  <button onClick={onClick} className={`w-full flex items-center gap-3 px-5 py-3 rounded-lg text-xs font-black uppercase tracking-widest transition-all duration-300 ${active ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-white/5'}`}>
+  <button onClick={onClick} className={`w-full flex items-center gap-3 px-5 py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 ${active ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-white/5'}`}>
     {icon} {label}
   </button>
 );
@@ -709,21 +718,21 @@ const HomeCard: React.FC<{ icon: React.ReactNode; label: string; onClick: () => 
   };
   
   return (
-    <button onClick={onClick} className={`group flex-shrink-0 snap-center relative w-36 h-36 bg-white dark:bg-slate-900/40 backdrop-blur-xl border-2 rounded-2xl flex flex-col items-center justify-center transition-all duration-500 ${colorMap[color]} hover:text-white hover:-translate-y-1 active:scale-95 shadow-lg`}>
+    <button onClick={onClick} className={`group flex-shrink-0 snap-center relative w-32 h-32 sm:w-36 sm:h-36 bg-white dark:bg-slate-900/40 backdrop-blur-xl border-2 rounded-2xl flex flex-col items-center justify-center transition-all duration-500 ${colorMap[color]} hover:text-white hover:-translate-y-1 active:scale-95 shadow-lg`}>
       <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent opacity-0 group-hover:opacity-100 rounded-2xl transition-opacity duration-500" />
-      <div className="relative z-10 mb-3 transform group-hover:scale-110 transition-transform duration-500">{icon}</div>
-      <p className="relative z-10 font-black text-[9px] uppercase tracking-widest leading-none text-center px-2">{label}</p>
+      <div className="relative z-10 mb-2 sm:mb-3 transform group-hover:scale-110 transition-transform duration-500">{icon}</div>
+      <p className="relative z-10 font-black text-[8px] sm:text-[9px] uppercase tracking-widest leading-none text-center px-2">{label}</p>
     </button>
   );
 };
 
 const BentoStat: React.FC<{ label: string; value: string | number; icon: React.ReactNode }> = ({ label, value, icon }) => (
-  <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl p-6 rounded-2xl border border-slate-200/60 dark:border-white/5 flex justify-between items-center shadow-md">
+  <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl p-5 sm:p-6 rounded-2xl border border-slate-200/60 dark:border-white/5 flex justify-between items-center shadow-md">
     <div className="space-y-1 text-left">
       <p className="text-[8px] font-black uppercase text-slate-400 tracking-[0.2em]">{label}</p>
-      <h4 className="text-2xl font-black dark:text-white tracking-tightest leading-none">{value}</h4>
+      <h4 className="text-xl sm:text-2xl font-black dark:text-white tracking-tightest leading-none truncate max-w-[120px] sm:max-w-none">{value}</h4>
     </div>
-    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-400 shadow-inner">{icon}</div>
+    <div className="p-2.5 sm:p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-400 shadow-inner shrink-0">{icon}</div>
   </div>
 );
 
