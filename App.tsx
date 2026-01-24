@@ -148,7 +148,13 @@ const App: React.FC = () => {
 
   const handleAddOrder = async () => {
     if (!newOrder.clientName || newOrder.orderValue <= 0) return;
-    const order: ClientOrder = { ...newOrder, id: `order_${Date.now()}`, date: selectedDate, status: 'PENDING', paidAmount: 0 };
+    const order: ClientOrder = { 
+      ...newOrder, 
+      id: `order_${Date.now()}`, 
+      date: selectedDate, 
+      status: 'PENDING', 
+      paidAmount: 0 
+    };
     await db.saveClientOrder(order);
     setOrders(prev => [...prev, order]);
     setShowOrderModal(false);
@@ -157,13 +163,16 @@ const App: React.FC = () => {
 
   const handleClientPayment = async () => {
     if (!selectedOrderForPayment || paymentAmount <= 0) return;
+    
     const updatedOrder: ClientOrder = { 
       ...selectedOrderForPayment, 
       paidAmount: selectedOrderForPayment.paidAmount + paymentAmount,
       status: (selectedOrderForPayment.paidAmount + paymentAmount) >= selectedOrderForPayment.orderValue ? 'PAID' : 'PENDING'
     };
+    
     await db.saveClientOrder(updatedOrder);
     setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
+    
     const cashEntry: CashbookEntry = {
       id: `cash_payment_${Date.now()}`,
       date: selectedDate,
@@ -173,6 +182,7 @@ const App: React.FC = () => {
       source: 'CLIENT_PAYMENT',
       clientOrderId: updatedOrder.id
     };
+    
     await db.addCashbookEntry(cashEntry);
     setCashbook(prev => [...prev, cashEntry]);
     setSelectedOrderForPayment(null);
@@ -201,6 +211,9 @@ const App: React.FC = () => {
 
   const handleAddAdvance = async () => {
     if (!showAdvanceModal || advanceAmount <= 0) return;
+    const emp = employees.find(e => e.id === showAdvanceModal.empId);
+    if (!emp) return;
+
     const advance: AdvanceRecord = {
       id: `adv_${Date.now()}`,
       employeeId: showAdvanceModal.empId,
@@ -208,8 +221,22 @@ const App: React.FC = () => {
       date: selectedDate,
       reason: 'Salary Advance'
     };
+
+    const cashEntry: CashbookEntry = {
+      id: `cash_adv_${Date.now()}`,
+      date: selectedDate,
+      description: `Advance Paid: ${emp.name}`,
+      amount: advanceAmount,
+      type: 'OUT',
+      source: 'EXPENSE'
+    };
+
     await db.addAdvance(advance);
+    await db.addCashbookEntry(cashEntry);
+    
     setAdvances(prev => [...prev, advance]);
+    setCashbook(prev => [...prev, cashEntry]);
+    
     setShowAdvanceModal(null);
     setAdvanceAmount(0);
   };
@@ -231,7 +258,8 @@ const App: React.FC = () => {
           stats[emp.id].totalOT += ot;
           stats[emp.id].otBonus += ot * otRatePerHour;
           stats[emp.id].basicPay += dailyWage;
-          const unusedTeas = Math.max(0, Math.floor(ot / 4) - (r.teaTakenCount || 0));
+          const eligibleTeas = Math.floor(ot / 4);
+          const unusedTeas = Math.max(0, eligibleTeas - (r.teaTakenCount || 0));
           stats[emp.id].teaBenefits += (unusedTeas * emp.teaAllowance);
         } else {
           stats[emp.id].basicPay += (r.duration * stdRatePerHour);
@@ -252,6 +280,7 @@ const App: React.FC = () => {
     doc.text('BOSS PRINT ENTERPRISE', 20, 25);
     doc.setFontSize(10);
     doc.text(`PAYROLL SETTLEMENT LEDGER • PERIOD: ${selectedDate}`, 20, 33);
+    
     let y = 55;
     doc.setFillColor('#f8fafc');
     doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
@@ -265,10 +294,12 @@ const App: React.FC = () => {
     doc.text('TEA ALW', 145, y);
     doc.text('ADVANCES (-)', 180, y);
     doc.text('NET PAYABLE', pageWidth - 50, y);
+    
     y += 10;
     doc.setTextColor('#0f172a');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
+    
     employees.forEach((emp, index) => {
       const s = payrollStats[emp.id] || { basicPay: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
       const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
@@ -294,36 +325,81 @@ const App: React.FC = () => {
       y += 10;
       if (y > 180) { doc.addPage('a4', 'l'); y = 30; }
     });
-    doc.save(`Payroll_${selectedDate}.pdf`);
+    doc.save(`Payroll_Master_${selectedDate}.pdf`);
   };
 
   const handleExportAttendancePDF = (employeeId: string) => {
     const emp = employees.find(e => e.id === employeeId);
     if (!emp) return;
     const empRecords = records.filter(r => r.employeeId === employeeId).sort((a,b) => b.dateKey.localeCompare(a.dateKey));
+    const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0, totalHours: 0, totalOT: 0 };
+    const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
     
     const doc = new jsPDF('p', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
+    
+    // Header Style (Matching Master Payroll)
     doc.setFillColor('#4f46e5');
-    doc.rect(0, 0, pageWidth, 40, 'F');
+    doc.rect(0, 0, pageWidth, 50, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setTextColor('#ffffff');
     doc.setFontSize(22);
-    doc.text('ATTENDANCE DOSSIER', 20, 25);
+    doc.text('PERSONNEL PERFORMANCE LEDGER', 20, 22);
     doc.setFontSize(10);
-    doc.text(`${emp.name.toUpperCase()} • ${emp.role}`, 20, 33);
+    doc.text(`BOSS PRINT ENTERPRISE • SYSTEM LOG v5.3`, 20, 30);
     
-    let y = 55;
+    // Profile Identity Block
+    doc.setFillColor('#4338ca');
+    doc.rect(15, 38, pageWidth - 30, 25, 'F');
+    doc.setTextColor('#ffffff');
+    doc.setFontSize(8);
+    doc.text('EMPLOYEE NAME', 22, 45);
+    doc.text('DESIGNATION', 80, 45);
+    doc.text('BASE RATE', 140, 45);
+    
+    doc.setFontSize(12);
+    doc.text(emp.name.toUpperCase(), 22, 53);
+    doc.text(emp.role.toUpperCase(), 80, 53);
+    doc.text(`Rs. ${emp.baseSalary.toLocaleString()}/m`, 140, 53);
+    
+    // Period Summary Statistics
+    let y = 75;
     doc.setFillColor('#f8fafc');
-    doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
+    doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'F');
+    doc.setDrawColor('#e2e8f0');
+    doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'S');
+    
     doc.setTextColor('#64748b');
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'bold');
+    doc.text('TOTAL LOGGED HRS', 22, y + 10);
+    doc.text('OT EARNINGS', 55, y + 10);
+    doc.text('TEA BENEFITS', 90, y + 10);
+    doc.text('ADVANCES PAID', 125, y + 10);
+    doc.text('NET PAYABLE', 165, y + 10);
+
+    doc.setTextColor('#0f172a');
+    doc.setFontSize(11);
+    doc.text(`${s.totalHours.toFixed(1)}h`, 22, y + 22);
+    doc.text(`Rs. ${Math.round(s.otBonus).toLocaleString()}`, 55, y + 22);
+    doc.text(`Rs. ${Math.round(s.teaBenefits).toLocaleString()}`, 90, y + 22);
+    doc.setTextColor('#e11d48');
+    doc.text(`Rs. ${s.advancesTotal.toLocaleString()}`, 125, y + 22);
+    doc.setTextColor('#059669');
+    doc.text(`Rs. ${Math.round(net).toLocaleString()}`, 165, y + 22);
+    
+    // Table Structure
+    y = 125;
+    doc.setFillColor('#1e293b');
+    doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
+    doc.setTextColor('#ffffff');
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.text('DATE', 20, y);
-    doc.text('SHIFT', 50, y);
+    doc.text('SHIFT WINDOW', 50, y);
     doc.text('DURATION', 90, y);
     doc.text('OT STATUS', 130, y);
-    doc.text('TEA TAKEN', 170, y);
+    doc.text('ALLOWANCE', 170, y);
     
     y += 10;
     doc.setTextColor('#0f172a');
@@ -331,20 +407,55 @@ const App: React.FC = () => {
     doc.setFontSize(9);
     
     empRecords.forEach((r, index) => {
+      const otHours = Math.max(0, r.duration - 9);
+      const eligibleTeas = Math.floor(otHours / 4);
+      const takenCount = r.teaTakenCount || 0;
+      const teaBenefit = Math.max(0, eligibleTeas - takenCount) * emp.teaAllowance;
+
       if (index % 2 === 0) {
         doc.setFillColor('#fafafa');
         doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
       }
       doc.text(r.dateKey, 20, y);
       doc.text(`${r.entryTime} - ${r.exitTime}`, 50, y);
-      doc.text(`${r.duration.toFixed(1)} hrs`, 90, y);
-      doc.text(r.isOvertime ? 'YES' : 'NO', 130, y);
-      doc.text(`${r.teaTakenCount}`, 170, y);
+      doc.text(`${r.duration.toFixed(1)}h`, 90, y);
+      doc.text(r.isOvertime ? `OT (${otHours.toFixed(1)}h)` : '--', 130, y);
+      
+      if (teaBenefit > 0) {
+        doc.setTextColor('#d97706');
+        doc.setFont('helvetica', 'bold');
+        doc.text(`Rs. ${teaBenefit}`, 170, y);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor('#0f172a');
+      } else if (eligibleTeas > 0) {
+        doc.setTextColor('#94a3b8');
+        doc.text('Redeemed', 170, y);
+        doc.setTextColor('#0f172a');
+      } else {
+        doc.text('--', 170, y);
+      }
+      
       y += 10;
-      if (y > 270) { doc.addPage('a4', 'p'); y = 30; }
+      if (y > 270) { 
+        doc.addPage('a4', 'p'); 
+        y = 30; 
+        // Re-draw table header on new page
+        doc.setFillColor('#1e293b');
+        doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
+        doc.setTextColor('#ffffff');
+        doc.setFontSize(8);
+        doc.text('DATE', 20, y);
+        doc.text('SHIFT WINDOW', 50, y);
+        doc.text('DURATION', 90, y);
+        doc.text('OT STATUS', 130, y);
+        doc.text('ALLOWANCE', 170, y);
+        y += 10;
+        doc.setTextColor('#0f172a');
+        doc.setFontSize(9);
+      }
     });
     
-    doc.save(`${emp.name}_Attendance_Log.pdf`);
+    doc.save(`${emp.name}_Performance_Ledger.pdf`);
     setShowAttendanceReportModal(false);
   };
 
@@ -610,12 +721,12 @@ const App: React.FC = () => {
               <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-xl overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-100 dark:border-white/5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50/30">
                   <h3 className="text-sm font-black uppercase tracking-widest">Payroll Settlement</h3>
-                  <button onClick={handleExportPayrollPDF} className="w-full sm:w-auto px-4 py-2 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2"><Download size={14}/> PDF Report</button>
+                  <button onClick={handleExportPayrollPDF} className="w-full sm:w-auto px-4 py-2 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:bg-indigo-500 transition-all"><Download size={14}/> Master PDF Report</button>
                 </div>
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left min-w-[700px]">
                     <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100">
-                      <tr><th className="px-6 py-4">Operator</th><th className="px-6 py-4">Base</th><th className="px-6 py-4">OT</th><th className="px-6 py-4">Advances</th><th className="px-6 py-4">Net Payable</th></tr>
+                      <tr><th className="px-6 py-4">Operator</th><th className="px-6 py-4">Base</th><th className="px-6 py-4">OT</th><th className="px-6 py-4">Advances</th><th className="px-6 py-4 text-right">Net Payable</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50 dark:divide-white/5">
                       {employees.map(emp => {
@@ -627,7 +738,7 @@ const App: React.FC = () => {
                             <td className="px-6 py-5 text-xs text-slate-500">Rs. {Math.round(s.basicPay).toLocaleString()}</td>
                             <td className="px-6 py-5 font-bold text-indigo-500 text-xs">Rs. {Math.round(s.otBonus).toLocaleString()}</td>
                             <td className="px-6 py-5 text-rose-500 font-bold text-xs">Rs. {s.advancesTotal.toLocaleString()}</td>
-                            <td className="px-6 py-5"><span className="px-4 py-2 bg-emerald-500 text-white rounded-lg font-black text-base shadow-md shadow-emerald-500/10 whitespace-nowrap">Rs. {Math.round(net).toLocaleString()}</span></td>
+                            <td className="px-6 py-5 text-right"><span className="px-4 py-2 bg-emerald-500 text-white rounded-lg font-black text-base shadow-md shadow-emerald-500/10 whitespace-nowrap">Rs. {Math.round(net).toLocaleString()}</span></td>
                           </tr>
                         );
                       })}
@@ -752,11 +863,11 @@ const App: React.FC = () => {
               <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px]">Select Personnel for PDF Retrieval</p>
               <div className="space-y-4">
                 <select 
-                  className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs uppercase"
+                  className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs uppercase appearance-none cursor-pointer"
                   onChange={(e) => handleExportAttendancePDF(e.target.value)}
                   defaultValue=""
                 >
-                  <option value="" disabled>Choose Employee...</option>
+                  <option value="" disabled>Choose Employee Profile...</option>
                   {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </select>
                 <div className="pt-4">
@@ -770,7 +881,7 @@ const App: React.FC = () => {
       {selectedOrderForPayment && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4 text-center">
            <div className="bg-white dark:bg-slate-900 p-8 sm:p-10 rounded-3xl w-full max-w-sm border border-white/10 shadow-2xl relative">
-              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-3">Sync Payment</h3>
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-3 text-emerald-600">Sync Payment</h3>
               <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px] truncate">{selectedOrderForPayment.companyName}</p>
               <div className="space-y-6">
                 <FormInput label="Sum (Rs.)" type="number" value={paymentAmount} onChange={e => setPaymentAmount(Number(e.target.value))} />
@@ -790,7 +901,7 @@ const App: React.FC = () => {
               <FormInput label="Amount (Rs.)" type="number" value={advanceAmount} onChange={e => setAdvanceAmount(Number(e.target.value))} />
               <div className="flex gap-3 mt-8">
                 <button onClick={() => setShowAdvanceModal(null)} className="flex-1 py-3 bg-slate-50 dark:bg-slate-800 rounded-xl font-black uppercase text-[9px] tracking-widest text-slate-400">Abort</button>
-                <button onClick={handleAddAdvance} className="flex-1 py-3 bg-rose-600 text-white rounded-xl font-black uppercase text-[9px] tracking-widest shadow-lg active:scale-95 transition-all">Issue</button>
+                <button onClick={handleAddAdvance} className="flex-1 py-3 bg-rose-600 text-white rounded-xl font-black uppercase text-[9px] tracking-widest shadow-lg active:scale-95 transition-all">Issue Funds</button>
               </div>
            </div>
         </div>
@@ -805,7 +916,7 @@ const App: React.FC = () => {
                 <FormInput label="Account Person" value={newOrder.clientName} onChange={e => setNewOrder({...newOrder, clientName: e.target.value})} placeholder="Owner Name" />
                 <FormInput label="Company Name" value={newOrder.companyName} onChange={e => setNewOrder({...newOrder, companyName: e.target.value})} placeholder="Entity Name" />
                 <FormInput label="Total Quantity" type="number" value={newOrder.orderQuantity} onChange={e => setNewOrder({...newOrder, orderQuantity: Number(e.target.value)})} />
-                <FormInput label="Total Worth (Rs.)" type="number" value={newOrder.orderValue} onChange={e => setNewOrder({...newOrder, orderValue: Number(e.target.value)})} />
+                <FormInput label="Total Value (Rs.)" type="number" value={newOrder.orderValue} onChange={e => setNewOrder({...newOrder, orderValue: Number(e.target.value)})} />
               </div>
               <button onClick={handleAddOrder} className="w-full py-4 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg">Provision Order</button>
            </div>
@@ -815,7 +926,7 @@ const App: React.FC = () => {
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-        @keyframes slow-zoom { 0%, 100% { transform: scale(1.05); } 50% { transform: scale(1.1); } }
+        @keyframes slow-zoom { 0%, 100% { transform: scale(1.05); } 50% { transform: scale(1.15); } }
         .animate-slow-zoom { animation: slow-zoom 60s ease-in-out infinite; }
         .tracking-tightest { letter-spacing: -0.04em; }
         input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); cursor: pointer; }
@@ -865,7 +976,14 @@ const BentoStat: React.FC<{ label: string; value: string | number; icon: React.R
 const FormInput: React.FC<{ label: string; placeholder?: string; type?: string; required?: boolean; value: any; onChange: (e: any) => void }> = ({ label, placeholder, type = 'text', required, value, onChange }) => (
   <div className="space-y-2 w-full group">
     <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3 group-focus-within:text-indigo-500 transition-colors">{label}</label>
-    <input required={required} type={type} placeholder={placeholder} value={value} onChange={onChange} className="w-full p-3 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-900 dark:text-white transition-all font-black text-sm shadow-inner placeholder:text-slate-200" />
+    <input 
+      required={required} 
+      type={type} 
+      placeholder={placeholder} 
+      value={value} 
+      onChange={onChange} 
+      className="w-full p-3 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none focus:border-indigo-600 focus:bg-white dark:focus:bg-slate-900 dark:text-white transition-all font-black text-sm shadow-inner placeholder:text-slate-200" 
+    />
   </div>
 );
 
