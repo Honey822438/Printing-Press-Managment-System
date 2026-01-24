@@ -50,7 +50,8 @@ export interface CashbookEntry {
   description: string;
   amount: number;
   type: 'IN' | 'OUT';
-  source?: 'CLIENT_PAYMENT' | 'GENERAL' | 'EXPENSE';
+  source?: 'CLIENT_PAYMENT' | 'GENERAL' | 'EXPENSE' | 'INK' | 'PAPER' | 'ELECTRICITY' | 'MAINTENANCE';
+  clientOrderId?: string;
 }
 
 export interface ClientOrder {

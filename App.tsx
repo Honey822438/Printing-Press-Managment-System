@@ -44,7 +44,8 @@ import {
   CreditCard,
   Target,
   Search,
-  IndianRupee
+  IndianRupee,
+  FileText
 } from 'lucide-react';
 
 const App: React.FC = () => {
@@ -64,11 +65,13 @@ const App: React.FC = () => {
   const [showAdvanceModal, setShowAdvanceModal] = useState<{empId: string} | null>(null);
   const [showCashbookModal, setShowCashbookModal] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
+  const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
   const [selectedOrderForPayment, setSelectedOrderForPayment] = useState<ClientOrder | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   
   const [advanceAmount, setAdvanceAmount] = useState<number>(0);
-  const [newEntry, setNewEntry] = useState({ description: '', amount: 0, type: 'IN' as 'IN' | 'OUT' });
+  const [newEntry, setNewEntry] = useState<Partial<CashbookEntry>>({ description: '', amount: 0, type: 'IN', source: 'GENERAL' });
+  const [cashSourceType, setCashSourceType] = useState<'CLIENT' | 'OTHER'>('OTHER');
   const [newOrder, setNewOrder] = useState({ clientName: '', companyName: '', orderQuantity: 0, orderValue: 0 });
   const [newEmp, setNewEmp] = useState<Partial<Employee>>({ name: '', role: '', baseSalary: 30000, teaAllowance: 300 });
 
@@ -105,12 +108,42 @@ const App: React.FC = () => {
   }, []);
 
   const handleAddCashbookEntry = async () => {
-    if (!newEntry.description || newEntry.amount <= 0) return;
-    const entry: CashbookEntry = { ...newEntry, id: `cash_${Date.now()}`, date: selectedDate };
+    if (!newEntry.description || (newEntry.amount || 0) <= 0) return;
+    
+    const entry: CashbookEntry = { 
+      id: `cash_${Date.now()}`, 
+      date: selectedDate,
+      description: newEntry.description || '',
+      amount: newEntry.amount || 0,
+      type: newEntry.type || 'IN',
+      source: newEntry.source || 'GENERAL',
+      clientOrderId: newEntry.clientOrderId
+    };
+
+    if (entry.clientOrderId) {
+      const order = orders.find(o => o.id === entry.clientOrderId);
+      if (order) {
+        let newPaid = order.paidAmount;
+        if (entry.type === 'IN') {
+          newPaid += entry.amount;
+        } else {
+          newPaid -= entry.amount; 
+        }
+        const updatedOrder: ClientOrder = {
+          ...order,
+          paidAmount: newPaid,
+          status: newPaid >= order.orderValue ? 'PAID' : 'PENDING'
+        };
+        await db.saveClientOrder(updatedOrder);
+        setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
+      }
+    }
+
     await db.addCashbookEntry(entry);
     setCashbook(prev => [...prev, entry]);
     setShowCashbookModal(false);
-    setNewEntry({ description: '', amount: 0, type: 'IN' });
+    setNewEntry({ description: '', amount: 0, type: 'IN', source: 'GENERAL' });
+    setCashSourceType('OTHER');
   };
 
   const handleAddOrder = async () => {
@@ -137,7 +170,8 @@ const App: React.FC = () => {
       description: `Payment Recv: ${updatedOrder.companyName}`,
       amount: paymentAmount,
       type: 'IN',
-      source: 'CLIENT_PAYMENT'
+      source: 'CLIENT_PAYMENT',
+      clientOrderId: updatedOrder.id
     };
     await db.addCashbookEntry(cashEntry);
     setCashbook(prev => [...prev, cashEntry]);
@@ -207,28 +241,23 @@ const App: React.FC = () => {
     return stats;
   }, [employees, records, advances]);
 
-  const handleExportPDF = () => {
+  const handleExportPayrollPDF = () => {
     const doc = new jsPDF('l', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
-    
     doc.setFillColor('#4f46e5');
     doc.rect(0, 0, pageWidth, 40, 'F');
-    
     doc.setFont('helvetica', 'bold');
     doc.setTextColor('#ffffff');
     doc.setFontSize(24);
     doc.text('BOSS PRINT ENTERPRISE', 20, 25);
-    
     doc.setFontSize(10);
     doc.text(`PAYROLL SETTLEMENT LEDGER • PERIOD: ${selectedDate}`, 20, 33);
-    
     let y = 55;
     doc.setFillColor('#f8fafc');
     doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
     doc.setTextColor('#64748b');
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
-    
     doc.text('OPERATOR', 20, y);
     doc.text('BASE PAY', 60, y);
     doc.text('OT HRS', 90, y);
@@ -236,22 +265,17 @@ const App: React.FC = () => {
     doc.text('TEA ALW', 145, y);
     doc.text('ADVANCES (-)', 180, y);
     doc.text('NET PAYABLE', pageWidth - 50, y);
-    
     y += 10;
-    
     doc.setTextColor('#0f172a');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
-    
     employees.forEach((emp, index) => {
       const s = payrollStats[emp.id] || { basicPay: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
       const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
-      
       if (index % 2 === 0) {
         doc.setFillColor('#fafafa');
         doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
       }
-      
       doc.setFont('helvetica', 'bold');
       doc.text(emp.name.toUpperCase(), 20, y);
       doc.setFont('helvetica', 'normal');
@@ -261,28 +285,67 @@ const App: React.FC = () => {
       doc.text(`Rs. ${Math.round(s.teaBenefits).toLocaleString()}`, 145, y);
       doc.setTextColor('#e11d48');
       doc.text(`-Rs. ${s.advancesTotal.toLocaleString()}`, 180, y);
-      
       doc.setTextColor('#059669');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
       doc.text(`Rs. ${Math.round(net).toLocaleString()}`, pageWidth - 50, y);
-      
       doc.setTextColor('#0f172a');
       doc.setFontSize(9);
       y += 10;
-
-      if (y > 180) {
-        // Fix for addPage: remove extra 'mm' argument as addPage expects (format?, orientation?) or (orientation?, format?)
-        doc.addPage('a4', 'l');
-        y = 30;
-      }
+      if (y > 180) { doc.addPage('a4', 'l'); y = 30; }
     });
+    doc.save(`Payroll_${selectedDate}.pdf`);
+  };
 
-    doc.setFontSize(8);
-    doc.setTextColor('#94a3b8');
-    doc.text(`Generated on ${new Date().toLocaleString()} • Confidential Internal Document`, pageWidth / 2, 200, { align: 'center' });
+  const handleExportAttendancePDF = (employeeId: string) => {
+    const emp = employees.find(e => e.id === employeeId);
+    if (!emp) return;
+    const empRecords = records.filter(r => r.employeeId === employeeId).sort((a,b) => b.dateKey.localeCompare(a.dateKey));
     
-    doc.save(`BossPrint_Payroll_${selectedDate}.pdf`);
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    doc.setFillColor('#4f46e5');
+    doc.rect(0, 0, pageWidth, 40, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor('#ffffff');
+    doc.setFontSize(22);
+    doc.text('ATTENDANCE DOSSIER', 20, 25);
+    doc.setFontSize(10);
+    doc.text(`${emp.name.toUpperCase()} • ${emp.role}`, 20, 33);
+    
+    let y = 55;
+    doc.setFillColor('#f8fafc');
+    doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
+    doc.setTextColor('#64748b');
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.text('DATE', 20, y);
+    doc.text('SHIFT', 50, y);
+    doc.text('DURATION', 90, y);
+    doc.text('OT STATUS', 130, y);
+    doc.text('TEA TAKEN', 170, y);
+    
+    y += 10;
+    doc.setTextColor('#0f172a');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    
+    empRecords.forEach((r, index) => {
+      if (index % 2 === 0) {
+        doc.setFillColor('#fafafa');
+        doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
+      }
+      doc.text(r.dateKey, 20, y);
+      doc.text(`${r.entryTime} - ${r.exitTime}`, 50, y);
+      doc.text(`${r.duration.toFixed(1)} hrs`, 90, y);
+      doc.text(r.isOvertime ? 'YES' : 'NO', 130, y);
+      doc.text(`${r.teaTakenCount}`, 170, y);
+      y += 10;
+      if (y > 270) { doc.addPage('a4', 'p'); y = 30; }
+    });
+    
+    doc.save(`${emp.name}_Attendance_Log.pdf`);
+    setShowAttendanceReportModal(false);
   };
 
   const dailyCashStats = useMemo(() => {
@@ -363,14 +426,13 @@ const App: React.FC = () => {
                 </h2>
               </div>
 
-              {/* HORIZONTAL BUTTON ROW - Mobile Optimized */}
               <div className="w-full overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory flex gap-4 sm:gap-6 px-4 py-8 items-center justify-start lg:justify-center">
-                <HomeCard icon={<LayoutDashboard size={28}/>} label="DASHBOARD" onClick={() => handleTabChange('dashboard')} color="cyan" />
-                <HomeCard icon={<Timer size={28}/>} label="LOG SHIFTS" onClick={() => handleTabChange('attendance')} color="magenta" />
-                <HomeCard icon={<Users size={28}/>} label="STAFF" onClick={() => handleTabChange('employees')} color="yellow" />
-                <HomeCard icon={<CreditCard size={28}/>} label="PAYROLL" onClick={() => handleTabChange('salary')} color="black" />
-                <HomeCard icon={<Wallet size={28}/>} label="CASHBOOK" onClick={() => handleTabChange('cashbook')} color="red" />
-                <HomeCard icon={<Briefcase size={28}/>} label="CLIENTS" onClick={() => handleTabChange('clients')} color="blue" />
+                <HomeCard icon={<LayoutDashboard size={40}/>} label="DASHBOARD" onClick={() => handleTabChange('dashboard')} color="cyan" />
+                <HomeCard icon={<Timer size={40}/>} label="LOG SHIFTS" onClick={() => handleTabChange('attendance')} color="magenta" />
+                <HomeCard icon={<Users size={40}/>} label="STAFF" onClick={() => handleTabChange('employees')} color="yellow" />
+                <HomeCard icon={<CreditCard size={40}/>} label="PAYROLL" onClick={() => handleTabChange('salary')} color="black" />
+                <HomeCard icon={<Wallet size={40}/>} label="CASHBOOK" onClick={() => handleTabChange('cashbook')} color="red" />
+                <HomeCard icon={<Briefcase size={40}/>} label="CLIENTS" onClick={() => handleTabChange('clients')} color="blue" />
               </div>
             </div>
           </div>
@@ -390,6 +452,11 @@ const App: React.FC = () => {
                    <button onClick={() => setShowCashbookModal(true)} className="flex-1 md:flex-none justify-center bg-rose-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
                      <Plus size={16} /> Add Entry
                    </button>
+                 )}
+                 {activeTab === 'attendance' && (
+                    <button onClick={() => setShowAttendanceReportModal(true)} className="flex-1 md:flex-none justify-center bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                      <FileText size={16} /> Check Attendance Log
+                    </button>
                  )}
                  {activeTab === 'clients' && (
                    <button onClick={() => setShowOrderModal(true)} className="flex-1 md:flex-none justify-center bg-cyan-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
@@ -445,19 +512,19 @@ const App: React.FC = () => {
                    <div className="overflow-x-auto no-scrollbar">
                      <table className="w-full text-left min-w-[600px]">
                        <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-white/5">
-                         <tr><th className="px-6 py-4">Transaction</th><th className="px-6 py-4 text-center">Amount</th><th className="px-6 py-4 text-center">Status</th><th className="px-6 py-4 text-right">Del</th></tr>
+                         <tr><th className="px-6 py-4">Transaction</th><th className="px-6 py-4 text-center">Amount</th><th className="px-6 py-4 text-center">Category</th><th className="px-6 py-4 text-right">Del</th></tr>
                        </thead>
                        <tbody className="divide-y divide-slate-50 dark:divide-white/5">
                           {cashbook.filter(e => e.date === selectedDate).map(entry => (
                             <tr key={entry.id} className="group hover:bg-slate-50/40 transition-all">
                               <td className="px-6 py-4">
                                 <p className="font-black text-sm uppercase tracking-tight">{entry.description}</p>
-                                <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{entry.source || 'General'}</p>
+                                <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-0.5">{entry.type === 'IN' ? 'CREDIT' : 'DEBIT'}</p>
                               </td>
                               <td className={`px-6 py-4 text-center font-black text-lg ${entry.type === 'IN' ? 'text-emerald-500' : 'text-rose-500'}`}>Rs. {entry.amount.toLocaleString()}</td>
                               <td className="px-6 py-4 text-center">
                                 <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 ${entry.type === 'IN' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}`}>
-                                  {entry.type === 'IN' ? <ArrowDownLeft size={10}/> : <ArrowUpRight size={10}/>} {entry.type}
+                                  {entry.source || 'GENERAL'}
                                 </span>
                               </td>
                               <td className="px-6 py-4 text-right">
@@ -526,10 +593,8 @@ const App: React.FC = () => {
                           </td>
                           <td className="px-6 py-5 text-right">
                             <div className="flex justify-end gap-2">
-                              {order.status !== 'PAID' && (
-                                <button onClick={() => setSelectedOrderForPayment(order)} className="px-3 py-1.5 bg-emerald-500 text-white rounded-lg font-black text-[8px] uppercase tracking-widest">Pay</button>
-                              )}
-                              <button onClick={() => db.deleteClientOrder(order.id).then(() => setOrders(o => o.filter(x => x.id !== order.id)))} className="p-2 text-slate-200 hover:text-rose-500"><Trash2 size={16}/></button>
+                                <button onClick={() => setSelectedOrderForPayment(order)} className="px-3 py-1.5 bg-emerald-500 text-white rounded-lg font-black text-[8px] uppercase tracking-widest">Add Payment</button>
+                                <button onClick={() => db.deleteClientOrder(order.id).then(() => setOrders(o => o.filter(x => x.id !== order.id)))} className="p-2 text-slate-200 hover:text-rose-500"><Trash2 size={16}/></button>
                             </div>
                           </td>
                         </tr>
@@ -545,7 +610,7 @@ const App: React.FC = () => {
               <div className="bg-white dark:bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-200/60 dark:border-white/5 shadow-xl overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-100 dark:border-white/5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50/30">
                   <h3 className="text-sm font-black uppercase tracking-widest">Payroll Settlement</h3>
-                  <button onClick={handleExportPDF} className="w-full sm:w-auto px-4 py-2 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2"><Download size={14}/> PDF Report</button>
+                  <button onClick={handleExportPayrollPDF} className="w-full sm:w-auto px-4 py-2 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2"><Download size={14}/> PDF Report</button>
                 </div>
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left min-w-[700px]">
@@ -592,16 +657,13 @@ const App: React.FC = () => {
                     onAddAdvance={(empId) => setShowAdvanceModal({empId})}
                   />
                 ))}
-                {employees.length === 0 && (
-                  <div className="col-span-full py-20 text-center opacity-20 font-black uppercase tracking-[0.4em] text-sm">No personnel listed</div>
-                )}
               </div>
             )}
           </div>
         )}
       </main>
 
-      {/* MODALS - Fully responsive */}
+      {/* MODALS */}
       {showAddForm && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
            <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-lg border border-white/10 shadow-2xl relative max-h-[90vh] overflow-y-auto no-scrollbar">
@@ -620,20 +682,86 @@ const App: React.FC = () => {
 
       {showCashbookModal && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
-           <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-md border border-white/10 shadow-2xl relative">
+           <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-md border border-white/10 shadow-2xl relative max-h-[95vh] overflow-y-auto no-scrollbar">
               <button onClick={() => setShowCashbookModal(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500 transition-colors"><X size={24}/></button>
-              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-500">Cash Record</h3>
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-500">Cash Entry</h3>
+              
               <div className="space-y-4">
-                <FormInput label="Transaction" placeholder="Description" value={newEntry.description} onChange={e => setNewEntry({...newEntry, description: e.target.value})} />
-                <FormInput label="Amount (Rs.)" type="number" value={newEntry.amount} onChange={e => setNewEntry({...newEntry, amount: Number(e.target.value)})} />
-                <div className="space-y-3">
-                  <label className="block text-[8px] font-black uppercase text-slate-400 tracking-widest ml-4">Entry Type</label>
-                  <div className="flex gap-2 sm:gap-4">
-                    <button onClick={() => setNewEntry({...newEntry, type: 'IN'})} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${newEntry.type === 'IN' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Inbound</button>
-                    <button onClick={() => setNewEntry({...newEntry, type: 'OUT'})} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${newEntry.type === 'OUT' ? 'bg-rose-500 border-rose-500 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Outbound</button>
+                <div className="space-y-2">
+                  <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3">Source Type</label>
+                  <div className="flex gap-2">
+                    <button onClick={() => setCashSourceType('CLIENT')} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${cashSourceType === 'CLIENT' ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Client Payment</button>
+                    <button onClick={() => setCashSourceType('OTHER')} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${cashSourceType === 'OTHER' ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Other Category</button>
                   </div>
                 </div>
-                <button onClick={handleAddCashbookEntry} className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg mt-4">Commit Entry</button>
+
+                {cashSourceType === 'CLIENT' ? (
+                  <div className="space-y-2">
+                    <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3">Select Client Order</label>
+                    <select 
+                      value={newEntry.clientOrderId || ''} 
+                      onChange={e => {
+                        const order = orders.find(o => o.id === e.target.value);
+                        setNewEntry({...newEntry, clientOrderId: e.target.value, description: order ? `Payment: ${order.companyName}` : '', source: 'CLIENT_PAYMENT'});
+                      }}
+                      className="w-full p-3 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs"
+                    >
+                      <option value="">Select Order...</option>
+                      {orders.map(o => <option key={o.id} value={o.id}>{o.companyName} ({o.clientName})</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3">Select Category</label>
+                    <select 
+                      value={newEntry.source || ''} 
+                      onChange={e => setNewEntry({...newEntry, source: e.target.value as any})}
+                      className="w-full p-3 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs"
+                    >
+                      <option value="GENERAL">General</option>
+                      <option value="INK">Ink</option>
+                      <option value="PAPER">Paper</option>
+                      <option value="ELECTRICITY">Electricity</option>
+                      <option value="MAINTENANCE">Maintenance</option>
+                    </select>
+                  </div>
+                )}
+
+                <FormInput label="Description" placeholder="Entry Details" value={newEntry.description} onChange={e => setNewEntry({...newEntry, description: e.target.value})} />
+                <FormInput label="Amount (Rs.)" type="number" value={newEntry.amount} onChange={e => setNewEntry({...newEntry, amount: Number(e.target.value)})} />
+                
+                <div className="space-y-2">
+                  <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3">Entry Type</label>
+                  <div className="flex gap-2">
+                    <button onClick={() => setNewEntry({...newEntry, type: 'IN'})} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${newEntry.type === 'IN' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Credit (+)</button>
+                    <button onClick={() => setNewEntry({...newEntry, type: 'OUT'})} className={`flex-1 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 transition-all ${newEntry.type === 'OUT' ? 'bg-rose-500 border-rose-500 text-white' : 'border-slate-100 dark:border-white/5 text-slate-400'}`}>Debit (-)</button>
+                  </div>
+                </div>
+
+                <button onClick={handleAddCashbookEntry} className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg mt-4">Record Transaction</button>
+              </div>
+           </div>
+        </div>
+      )}
+
+      {showAttendanceReportModal && (
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
+           <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl w-full max-w-md border border-white/10 shadow-2xl relative text-center">
+              <button onClick={() => setShowAttendanceReportModal(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
+              <h3 className="text-2xl font-black uppercase tracking-tightest mb-4">Export Log</h3>
+              <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px]">Select Personnel for PDF Retrieval</p>
+              <div className="space-y-4">
+                <select 
+                  className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs uppercase"
+                  onChange={(e) => handleExportAttendancePDF(e.target.value)}
+                  defaultValue=""
+                >
+                  <option value="" disabled>Choose Employee...</option>
+                  {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                </select>
+                <div className="pt-4">
+                   <button onClick={() => setShowAttendanceReportModal(false)} className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-indigo-500 transition-colors">Abort Process</button>
+                </div>
               </div>
            </div>
         </div>
@@ -672,12 +800,12 @@ const App: React.FC = () => {
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
            <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl w-full max-w-lg border border-white/10 shadow-2xl relative max-h-[90vh] overflow-y-auto no-scrollbar">
               <button onClick={() => setShowOrderModal(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
-              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-cyan-500">Order Logic</h3>
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-cyan-500">New Work Order</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                <FormInput label="Account" value={newOrder.clientName} onChange={e => setNewOrder({...newOrder, clientName: e.target.value})} />
-                <FormInput label="Company" value={newOrder.companyName} onChange={e => setNewOrder({...newOrder, companyName: e.target.value})} />
-                <FormInput label="Quantity" type="number" value={newOrder.orderQuantity} onChange={e => setNewOrder({...newOrder, orderQuantity: Number(e.target.value)})} />
-                <FormInput label="Worth (Rs.)" type="number" value={newOrder.orderValue} onChange={e => setNewOrder({...newOrder, orderValue: Number(e.target.value)})} />
+                <FormInput label="Account Person" value={newOrder.clientName} onChange={e => setNewOrder({...newOrder, clientName: e.target.value})} placeholder="Owner Name" />
+                <FormInput label="Company Name" value={newOrder.companyName} onChange={e => setNewOrder({...newOrder, companyName: e.target.value})} placeholder="Entity Name" />
+                <FormInput label="Total Quantity" type="number" value={newOrder.orderQuantity} onChange={e => setNewOrder({...newOrder, orderQuantity: Number(e.target.value)})} />
+                <FormInput label="Total Worth (Rs.)" type="number" value={newOrder.orderValue} onChange={e => setNewOrder({...newOrder, orderValue: Number(e.target.value)})} />
               </div>
               <button onClick={handleAddOrder} className="w-full py-4 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg">Provision Order</button>
            </div>
@@ -692,8 +820,6 @@ const App: React.FC = () => {
         .tracking-tightest { letter-spacing: -0.04em; }
         input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); cursor: pointer; }
         .dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
-        
-        /* Smooth Snapping for HomeCards */
         .snap-x { scroll-snap-type: x mandatory; }
         .snap-center { scroll-snap-align: center; }
       `}</style>
@@ -718,10 +844,10 @@ const HomeCard: React.FC<{ icon: React.ReactNode; label: string; onClick: () => 
   };
   
   return (
-    <button onClick={onClick} className={`group flex-shrink-0 snap-center relative w-32 h-32 sm:w-36 sm:h-36 bg-white dark:bg-slate-900/40 backdrop-blur-xl border-2 rounded-2xl flex flex-col items-center justify-center transition-all duration-500 ${colorMap[color]} hover:text-white hover:-translate-y-1 active:scale-95 shadow-lg`}>
-      <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent opacity-0 group-hover:opacity-100 rounded-2xl transition-opacity duration-500" />
-      <div className="relative z-10 mb-2 sm:mb-3 transform group-hover:scale-110 transition-transform duration-500">{icon}</div>
-      <p className="relative z-10 font-black text-[8px] sm:text-[9px] uppercase tracking-widest leading-none text-center px-2">{label}</p>
+    <button onClick={onClick} className={`group flex-shrink-0 snap-center relative w-36 h-36 sm:w-48 sm:h-48 bg-white dark:bg-slate-900/40 backdrop-blur-xl border-2 rounded-[2rem] flex flex-col items-center justify-center transition-all duration-500 ${colorMap[color]} hover:text-white hover:-translate-y-2 active:scale-95 shadow-xl`}>
+      <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent opacity-0 group-hover:opacity-100 rounded-[2rem] transition-opacity duration-500" />
+      <div className="relative z-10 mb-3 transform group-hover:scale-110 transition-transform duration-500">{icon}</div>
+      <p className="relative z-10 font-black text-sm sm:text-base uppercase tracking-[0.15em] leading-tight text-center px-4">{label}</p>
     </button>
   );
 };
