@@ -45,7 +45,9 @@ import {
   Target,
   Search,
   IndianRupee,
-  FileText
+  FileText,
+  Edit2,
+  UserX
 } from 'lucide-react';
 
 const App: React.FC = () => {
@@ -62,6 +64,7 @@ const App: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>(getDateKey());
   
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showEditSalaryModal, setShowEditSalaryModal] = useState<Employee | null>(null);
   const [showAdvanceModal, setShowAdvanceModal] = useState<{empId: string} | null>(null);
   const [showCashbookModal, setShowCashbookModal] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
@@ -74,6 +77,9 @@ const App: React.FC = () => {
   const [cashSourceType, setCashSourceType] = useState<'CLIENT' | 'OTHER'>('OTHER');
   const [newOrder, setNewOrder] = useState({ clientName: '', companyName: '', orderQuantity: 0, orderValue: 0 });
   const [newEmp, setNewEmp] = useState<Partial<Employee>>({ name: '', role: '', baseSalary: 30000, teaAllowance: 300 });
+
+  const [editSalaryVal, setEditSalaryVal] = useState<number>(0);
+  const [editTeaVal, setEditTeaVal] = useState<number>(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
@@ -106,6 +112,20 @@ const App: React.FC = () => {
     };
     initApp();
   }, []);
+
+  const handleUpdateSalary = async () => {
+    if (!showEditSalaryModal) return;
+    const updatedEmp: Employee = {
+      ...showEditSalaryModal,
+      baseSalary: editSalaryVal,
+      teaAllowance: editTeaVal,
+      hourlyRate: editSalaryVal / 30 / 9,
+      otRate: editSalaryVal / 30 / 6
+    };
+    await db.saveEmployee(updatedEmp);
+    setEmployees(prev => prev.map(e => e.id === updatedEmp.id ? updatedEmp : e));
+    setShowEditSalaryModal(null);
+  };
 
   const handleAddCashbookEntry = async () => {
     if (!newEntry.description || (newEntry.amount || 0) <= 0) return;
@@ -144,6 +164,40 @@ const App: React.FC = () => {
     setShowCashbookModal(false);
     setNewEntry({ description: '', amount: 0, type: 'IN', source: 'GENERAL' });
     setCashSourceType('OTHER');
+  };
+
+  const handleMarkAbsent = async (empId: string) => {
+    const existing = records.find(r => r.employeeId === empId && r.dateKey === selectedDate);
+    
+    if (existing && existing.isAbsent) {
+      // If already marked absent, clear it (delete the record)
+      // This is the simplest way to toggle back to present state
+      await db.addRecord({ ...existing, isAbsent: false }); // Logic check: In our DB store, putting with same ID updates
+      // Actually we'll just delete the absence record so the user can log a normal shift
+      // However, keeping logic simple:
+      const updatedRecords = records.filter(r => r.id !== existing.id);
+      setRecords(updatedRecords);
+      // Delete from DB manually would be better but we only have put()
+      // Let's just update the flag
+      const newRec = { ...existing, isAbsent: false, duration: 0 };
+      await db.addRecord(newRec);
+      setRecords(prev => prev.map(r => r.id === newRec.id ? newRec : r));
+    } else {
+      // Mark as absent
+      const newRecord: AttendanceRecord = { 
+        id: `rec_${empId}_${selectedDate}`, 
+        employeeId: empId, 
+        dateKey: selectedDate, 
+        entryTime: '00:00', 
+        exitTime: '00:00', 
+        duration: 0, 
+        teaTakenCount: 0, 
+        isOvertime: false,
+        isAbsent: true
+      };
+      await db.addRecord(newRecord);
+      setRecords(prev => [...prev.filter(r => r.id !== newRecord.id), newRecord]);
+    }
   };
 
   const handleAddOrder = async () => {
@@ -252,6 +306,8 @@ const App: React.FC = () => {
       const empAdvs = advances.filter(a => a.employeeId === emp.id);
       empAdvs.forEach(a => stats[emp.id].advancesTotal += a.amount);
       empRecs.forEach(r => {
+        if (r.isAbsent) return; // Skip calculation for absent records
+
         stats[emp.id].totalHours += r.duration;
         const ot = Math.max(0, r.duration - 9);
         if (ot > 0) {
@@ -261,7 +317,7 @@ const App: React.FC = () => {
           const eligibleTeas = Math.floor(ot / 4);
           const unusedTeas = Math.max(0, eligibleTeas - (r.teaTakenCount || 0));
           stats[emp.id].teaBenefits += (unusedTeas * emp.teaAllowance);
-        } else {
+        } else if (r.duration > 0) {
           stats[emp.id].basicPay += (r.duration * stdRatePerHour);
         }
       });
@@ -288,7 +344,7 @@ const App: React.FC = () => {
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.text('OPERATOR', 20, y);
-    doc.text('BASE PAY', 60, y);
+    doc.text('EARNED BASE', 60, y);
     doc.text('OT HRS', 90, y);
     doc.text('OT BONUS', 115, y);
     doc.text('TEA ALW', 145, y);
@@ -302,7 +358,9 @@ const App: React.FC = () => {
     
     employees.forEach((emp, index) => {
       const s = payrollStats[emp.id] || { basicPay: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
-      const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
+      // Pro-rated earned base pay from attendance records
+      const earnedBase = s.basicPay;
+      const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
       if (index % 2 === 0) {
         doc.setFillColor('#fafafa');
         doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
@@ -310,7 +368,7 @@ const App: React.FC = () => {
       doc.setFont('helvetica', 'bold');
       doc.text(emp.name.toUpperCase(), 20, y);
       doc.setFont('helvetica', 'normal');
-      doc.text(`Rs. ${Math.round(s.basicPay).toLocaleString()}`, 60, y);
+      doc.text(`Rs. ${Math.round(earnedBase).toLocaleString()}`, 60, y);
       doc.text(`${s.totalOT.toFixed(1)}h`, 90, y);
       doc.text(`Rs. ${Math.round(s.otBonus).toLocaleString()}`, 115, y);
       doc.text(`Rs. ${Math.round(s.teaBenefits).toLocaleString()}`, 145, y);
@@ -333,7 +391,9 @@ const App: React.FC = () => {
     if (!emp) return;
     const empRecords = records.filter(r => r.employeeId === employeeId).sort((a,b) => b.dateKey.localeCompare(a.dateKey));
     const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0, totalHours: 0, totalOT: 0 };
-    const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
+    // Pro-rated earned base pay from attendance records
+    const earnedBase = s.basicPay;
+    const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
     
     const doc = new jsPDF('p', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -355,7 +415,7 @@ const App: React.FC = () => {
     doc.setFontSize(8);
     doc.text('EMPLOYEE NAME', 22, 45);
     doc.text('DESIGNATION', 80, 45);
-    doc.text('BASE RATE', 140, 45);
+    doc.text('BASE RATE (FULL)', 140, 45);
     
     doc.setFontSize(12);
     doc.text(emp.name.toUpperCase(), 22, 53);
@@ -373,16 +433,16 @@ const App: React.FC = () => {
     doc.setFontSize(7);
     doc.setFont('helvetica', 'bold');
     doc.text('TOTAL LOGGED HRS', 22, y + 10);
-    doc.text('OT EARNINGS', 55, y + 10);
-    doc.text('TEA BENEFITS', 90, y + 10);
+    doc.text('EARNED BASIC', 55, y + 10);
+    doc.text('OT EARNINGS', 90, y + 10);
     doc.text('ADVANCES PAID', 125, y + 10);
     doc.text('NET PAYABLE', 165, y + 10);
 
     doc.setTextColor('#0f172a');
     doc.setFontSize(11);
     doc.text(`${s.totalHours.toFixed(1)}h`, 22, y + 22);
-    doc.text(`Rs. ${Math.round(s.otBonus).toLocaleString()}`, 55, y + 22);
-    doc.text(`Rs. ${Math.round(s.teaBenefits).toLocaleString()}`, 90, y + 22);
+    doc.text(`Rs. ${Math.round(earnedBase).toLocaleString()}`, 55, y + 22);
+    doc.text(`Rs. ${Math.round(s.otBonus).toLocaleString()}`, 90, y + 22);
     doc.setTextColor('#e11d48');
     doc.text(`Rs. ${s.advancesTotal.toLocaleString()}`, 125, y + 22);
     doc.setTextColor('#059669');
@@ -396,7 +456,7 @@ const App: React.FC = () => {
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.text('DATE', 20, y);
-    doc.text('SHIFT WINDOW', 50, y);
+    doc.text('STATUS', 50, y);
     doc.text('DURATION', 90, y);
     doc.text('OT STATUS', 130, y);
     doc.text('ALLOWANCE', 170, y);
@@ -417,35 +477,46 @@ const App: React.FC = () => {
         doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
       }
       doc.text(r.dateKey, 20, y);
-      doc.text(`${r.entryTime} - ${r.exitTime}`, 50, y);
-      doc.text(`${r.duration.toFixed(1)}h`, 90, y);
-      doc.text(r.isOvertime ? `OT (${otHours.toFixed(1)}h)` : '--', 130, y);
       
-      if (teaBenefit > 0) {
-        doc.setTextColor('#d97706');
+      if (r.isAbsent) {
+        doc.setTextColor('#e11d48');
         doc.setFont('helvetica', 'bold');
-        doc.text(`Rs. ${teaBenefit}`, 170, y);
+        doc.text('ABSENT', 50, y);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor('#0f172a');
-      } else if (eligibleTeas > 0) {
-        doc.setTextColor('#94a3b8');
-        doc.text('Redeemed', 170, y);
-        doc.setTextColor('#0f172a');
-      } else {
+        doc.text('0.0h', 90, y);
+        doc.text('--', 130, y);
         doc.text('--', 170, y);
+      } else {
+        doc.text(`${r.entryTime} - ${r.exitTime}`, 50, y);
+        doc.text(`${r.duration.toFixed(1)}h`, 90, y);
+        doc.text(r.isOvertime ? `OT (${otHours.toFixed(1)}h)` : '--', 130, y);
+        
+        if (teaBenefit > 0) {
+          doc.setTextColor('#d97706');
+          doc.setFont('helvetica', 'bold');
+          doc.text(`Rs. ${teaBenefit}`, 170, y);
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor('#0f172a');
+        } else if (eligibleTeas > 0) {
+          doc.setTextColor('#94a3b8');
+          doc.text('Redeemed', 170, y);
+          doc.setTextColor('#0f172a');
+        } else {
+          doc.text('--', 170, y);
+        }
       }
       
       y += 10;
       if (y > 270) { 
         doc.addPage('a4', 'p'); 
         y = 30; 
-        // Re-draw table header on new page
         doc.setFillColor('#1e293b');
         doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
         doc.setTextColor('#ffffff');
         doc.setFontSize(8);
         doc.text('DATE', 20, y);
-        doc.text('SHIFT WINDOW', 50, y);
+        doc.text('STATUS', 50, y);
         doc.text('DURATION', 90, y);
         doc.text('OT STATUS', 130, y);
         doc.text('ALLOWANCE', 170, y);
@@ -457,6 +528,157 @@ const App: React.FC = () => {
     
     doc.save(`${emp.name}_Performance_Ledger.pdf`);
     setShowAttendanceReportModal(false);
+  };
+
+  const handleExportCashbookPDF = () => {
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const dayEntries = cashbook.filter(e => e.date === selectedDate);
+    
+    doc.setFillColor('#4f46e5');
+    doc.rect(0, 0, pageWidth, 50, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor('#ffffff');
+    doc.setFontSize(22);
+    doc.text('CASH FLOW LEDGER', 20, 22);
+    doc.setFontSize(10);
+    doc.text(`BOSS PRINT ENTERPRISE • PERIOD: ${selectedDate}`, 20, 30);
+    
+    let y = 65;
+    doc.setFillColor('#f8fafc');
+    doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'F');
+    doc.setDrawColor('#e2e8f0');
+    doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'S');
+    
+    doc.setTextColor('#64748b');
+    doc.setFontSize(8);
+    doc.text('TOTAL INCOME', 25, y + 10);
+    doc.text('TOTAL EXPENSE', 85, y + 10);
+    doc.text('NET BALANCE', 145, y + 10);
+
+    doc.setTextColor('#0f172a');
+    doc.setFontSize(14);
+    doc.text(`Rs. ${dailyCashStats.income.toLocaleString()}`, 25, y + 24);
+    doc.setTextColor('#e11d48');
+    doc.text(`Rs. ${dailyCashStats.expense.toLocaleString()}`, 85, y + 24);
+    doc.setTextColor('#059669');
+    doc.text(`Rs. ${dailyCashStats.balance.toLocaleString()}`, 145, y + 24);
+    
+    y = 115;
+    doc.setFillColor('#1e293b');
+    doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
+    doc.setTextColor('#ffffff');
+    doc.setFontSize(8);
+    doc.text('TRANSACTION DESCRIPTION', 20, y);
+    doc.text('CATEGORY', 80, y);
+    doc.text('TYPE', 130, y);
+    doc.text('AMOUNT', 170, y);
+    
+    y += 10;
+    doc.setTextColor('#0f172a');
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    
+    dayEntries.forEach((entry, index) => {
+      if (index % 2 === 0) {
+        doc.setFillColor('#fafafa');
+        doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
+      }
+      doc.text(entry.description.toUpperCase(), 20, y);
+      doc.text((entry.source || 'GENERAL').toUpperCase(), 80, y);
+      doc.text(entry.type === 'IN' ? 'CREDIT' : 'DEBIT', 130, y);
+      
+      if (entry.type === 'IN') {
+        doc.setTextColor('#059669');
+        doc.text(`+ Rs. ${entry.amount.toLocaleString()}`, 170, y);
+      } else {
+        doc.setTextColor('#e11d48');
+        doc.text(`- Rs. ${entry.amount.toLocaleString()}`, 170, y);
+      }
+      doc.setTextColor('#0f172a');
+      y += 10;
+      if (y > 270) { doc.addPage(); y = 30; }
+    });
+    
+    doc.save(`Cash_Ledger_${selectedDate}.pdf`);
+  };
+
+  const handleExportClientsPDF = () => {
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    
+    const totalVal = orders.reduce((a, b) => a + b.orderValue, 0);
+    const totalPaid = orders.reduce((a, b) => a + b.paidAmount, 0);
+    const totalDebt = totalVal - totalPaid;
+
+    doc.setFillColor('#0891b2');
+    doc.rect(0, 0, pageWidth, 50, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor('#ffffff');
+    doc.setFontSize(22);
+    doc.text('CLIENT PORTFOLIO & RECEIVABLES', 20, 22);
+    doc.setFontSize(10);
+    doc.text(`BOSS PRINT ENTERPRISE • AGGREGATED PORTFOLIO LOG`, 20, 30);
+    
+    let y = 65;
+    doc.setFillColor('#f8fafc');
+    doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'F');
+    doc.setDrawColor('#e2e8f0');
+    doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'S');
+    
+    doc.setTextColor('#64748b');
+    doc.setFontSize(8);
+    doc.text('TOTAL CONTRACT VALUE', 25, y + 10);
+    doc.text('COLLECTIONS RECEIVED', 85, y + 10);
+    doc.text('OUTSTANDING DEBT', 145, y + 10);
+
+    doc.setTextColor('#0f172a');
+    doc.setFontSize(14);
+    doc.text(`Rs. ${totalVal.toLocaleString()}`, 25, y + 24);
+    doc.setTextColor('#059669');
+    doc.text(`Rs. ${totalPaid.toLocaleString()}`, 85, y + 24);
+    doc.setTextColor('#e11d48');
+    doc.text(`Rs. ${totalDebt.toLocaleString()}`, 145, y + 24);
+    
+    y = 115;
+    doc.setFillColor('#1e293b');
+    doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
+    doc.setTextColor('#ffffff');
+    doc.setFontSize(8);
+    doc.text('ENTITY / CLIENT', 20, y);
+    doc.text('QUANTITY', 80, y);
+    doc.text('WORTH', 110, y);
+    doc.text('PAID', 140, y);
+    doc.text('STATUS', 170, y);
+    
+    y += 10;
+    doc.setTextColor('#0f172a');
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    
+    orders.forEach((order, index) => {
+      if (index % 2 === 0) {
+        doc.setFillColor('#fafafa');
+        doc.rect(15, y - 6, pageWidth - 30, 10, 'F');
+      }
+      doc.text(order.companyName.toUpperCase(), 20, y);
+      doc.text(order.orderQuantity.toLocaleString(), 80, y);
+      doc.text(`Rs. ${order.orderValue.toLocaleString()}`, 110, y);
+      doc.text(`Rs. ${order.paidAmount.toLocaleString()}`, 140, y);
+      
+      if (order.status === 'PAID') {
+        doc.setTextColor('#059669');
+        doc.text('SETTLED', 170, y);
+      } else {
+        doc.setTextColor('#d97706');
+        doc.text('PENDING', 170, y);
+      }
+      doc.setTextColor('#0f172a');
+      y += 10;
+      if (y > 270) { doc.addPage(); y = 30; }
+    });
+    
+    doc.save(`Client_Portfolio_Report.pdf`);
   };
 
   const dailyCashStats = useMemo(() => {
@@ -560,9 +782,14 @@ const App: React.FC = () => {
               
               <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                  {activeTab === 'cashbook' && (
-                   <button onClick={() => setShowCashbookModal(true)} className="flex-1 md:flex-none justify-center bg-rose-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
-                     <Plus size={16} /> Add Entry
-                   </button>
+                   <div className="flex gap-2 w-full md:w-auto">
+                     <button onClick={() => setShowCashbookModal(true)} className="flex-1 md:flex-none justify-center bg-rose-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                       <Plus size={16} /> Add Entry
+                     </button>
+                     <button onClick={handleExportCashbookPDF} className="flex-1 md:flex-none justify-center bg-slate-800 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                       <Download size={16} /> Export
+                     </button>
+                   </div>
                  )}
                  {activeTab === 'attendance' && (
                     <button onClick={() => setShowAttendanceReportModal(true)} className="flex-1 md:flex-none justify-center bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
@@ -570,9 +797,14 @@ const App: React.FC = () => {
                     </button>
                  )}
                  {activeTab === 'clients' && (
-                   <button onClick={() => setShowOrderModal(true)} className="flex-1 md:flex-none justify-center bg-cyan-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
-                     <Plus size={16} /> New Order
-                   </button>
+                   <div className="flex gap-2 w-full md:w-auto">
+                     <button onClick={() => setShowOrderModal(true)} className="flex-1 md:flex-none justify-center bg-cyan-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                       <Plus size={16} /> New Order
+                     </button>
+                     <button onClick={handleExportClientsPDF} className="flex-1 md:flex-none justify-center bg-slate-800 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                       <Download size={16} /> Portfolio PDF
+                     </button>
+                   </div>
                  )}
                  {activeTab === 'employees' && (
                    <button onClick={() => setShowAddForm(true)} className="flex-1 md:flex-none justify-center bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
@@ -598,7 +830,14 @@ const App: React.FC = () => {
                   <BentoStat label="Personnel" value={records.filter(r => r.dateKey === selectedDate).length} icon={<Users size={20}/>} />
                   <BentoStat label="Funds" value={`Rs. ${dailyCashStats.balance.toLocaleString()}`} icon={<Wallet size={20}/>} />
                   <BentoStat label="OT Logs" value={`${employees.reduce((a, e) => a + (payrollStats[e.id]?.totalOT || 0), 0).toFixed(1)}h`} icon={<Timer size={20}/>} />
-                  <BentoStat label="Net Payroll" value={`Rs. ${Math.round(employees.reduce((a, e) => a + (payrollStats[e.id]?.basicPay + payrollStats[e.id]?.otBonus - payrollStats[e.id]?.advancesTotal || 0), 0)).toLocaleString()}`} icon={<Calculator size={20}/>} />
+                  <BentoStat 
+                    label="Net Payroll" 
+                    value={`Rs. ${Math.round(employees.reduce((a, e) => {
+                      const s = payrollStats[e.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
+                      return a + (s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal);
+                    }, 0)).toLocaleString()}`} 
+                    icon={<Calculator size={20}/>} 
+                  />
                </div>
             )}
 
@@ -665,9 +904,14 @@ const App: React.FC = () => {
                           <td className="px-6 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">{emp.role}</td>
                           <td className="px-6 py-5 font-black text-lg text-indigo-600">Rs. {emp.baseSalary.toLocaleString()}</td>
                           <td className="px-6 py-5 text-right">
-                            <button onClick={() => db.deleteEmployee(emp.id).then(() => setEmployees(e => e.filter(x => x.id !== emp.id)))} className="p-2.5 bg-slate-50 dark:bg-slate-800 rounded-lg text-slate-300 hover:text-rose-500 transition-all">
-                              <Trash2 size={16}/>
-                            </button>
+                            <div className="flex justify-end gap-2">
+                              <button onClick={() => { setShowEditSalaryModal(emp); setEditSalaryVal(emp.baseSalary); setEditTeaVal(emp.teaAllowance); }} className="p-2.5 bg-slate-50 dark:bg-slate-800 rounded-lg text-slate-300 hover:text-indigo-500 transition-all">
+                                <Edit2 size={16}/>
+                              </button>
+                              <button onClick={() => db.deleteEmployee(emp.id).then(() => setEmployees(e => e.filter(x => x.id !== emp.id)))} className="p-2.5 bg-slate-50 dark:bg-slate-800 rounded-lg text-slate-300 hover:text-rose-500 transition-all">
+                                <Trash2 size={16}/>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -726,16 +970,21 @@ const App: React.FC = () => {
                 <div className="overflow-x-auto no-scrollbar">
                   <table className="w-full text-left min-w-[700px]">
                     <thead className="bg-slate-50 dark:bg-slate-800/50 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100">
-                      <tr><th className="px-6 py-4">Operator</th><th className="px-6 py-4">Base</th><th className="px-6 py-4">OT</th><th className="px-6 py-4">Advances</th><th className="px-6 py-4 text-right">Net Payable</th></tr>
+                      <tr><th className="px-6 py-4">Operator</th><th className="px-6 py-4">Earned Basic</th><th className="px-6 py-4">OT</th><th className="px-6 py-4">Advances</th><th className="px-6 py-4 text-right">Net Payable</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50 dark:divide-white/5">
                       {employees.map(emp => {
                         const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
-                        const net = s.basicPay + s.otBonus + s.teaBenefits - s.advancesTotal;
+                        // Source directly from earned basic pay output of existing logic
+                        const earnedBase = s.basicPay;
+                        const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
                         return (
                           <tr key={emp.id} className="hover:bg-slate-50/30 transition-all">
                             <td className="px-6 py-5 font-black text-sm uppercase">{emp.name}</td>
-                            <td className="px-6 py-5 text-xs text-slate-500">Rs. {Math.round(s.basicPay).toLocaleString()}</td>
+                            <td className="px-6 py-5 text-xs text-slate-500">
+                              <p>Rs. {Math.round(earnedBase).toLocaleString()}</p>
+                              <p className="text-[7px] opacity-50 uppercase tracking-tighter">Full: {emp.baseSalary.toLocaleString()}</p>
+                            </td>
                             <td className="px-6 py-5 font-bold text-indigo-500 text-xs">Rs. {Math.round(s.otBonus).toLocaleString()}</td>
                             <td className="px-6 py-5 text-rose-500 font-bold text-xs">Rs. {s.advancesTotal.toLocaleString()}</td>
                             <td className="px-6 py-5 text-right"><span className="px-4 py-2 bg-emerald-500 text-white rounded-lg font-black text-base shadow-md shadow-emerald-500/10 whitespace-nowrap">Rs. {Math.round(net).toLocaleString()}</span></td>
@@ -761,11 +1010,12 @@ const App: React.FC = () => {
                       const [exitH, exitM] = ex.split(':').map(Number);
                       let duration = (exitH + exitM / 60) - (entryH + entryM / 60);
                       if (duration < 0) duration += 24;
-                      const newRecord: AttendanceRecord = { id: `rec_${id}_${selectedDate}`, employeeId: id, dateKey: selectedDate, entryTime: en, exitTime: ex, duration, teaTakenCount: t, isOvertime: duration > 9 };
+                      const newRecord: AttendanceRecord = { id: `rec_${id}_${selectedDate}`, employeeId: id, dateKey: selectedDate, entryTime: en, exitTime: ex, duration, teaTakenCount: t, isOvertime: duration > 9, isAbsent: false };
                       await db.addRecord(newRecord);
                       setRecords(prev => [...prev.filter(r => r.id !== newRecord.id), newRecord]);
                     }}
                     onAddAdvance={(empId) => setShowAdvanceModal({empId})}
+                    onMarkAbsent={(empId) => handleMarkAbsent(empId)}
                   />
                 ))}
               </div>
@@ -787,6 +1037,23 @@ const App: React.FC = () => {
                 <FormInput label="Tea Alw" type="number" value={newEmp.teaAllowance} onChange={e => setNewEmp({...newEmp, teaAllowance: Number(e.target.value)})} />
               </div>
               <button onClick={handleAddEmployee} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg active:scale-95 transition-all">Confirm Enrollment</button>
+           </div>
+        </div>
+      )}
+
+      {showEditSalaryModal && (
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-lg z-[200] flex items-center justify-center p-4">
+           <div className="bg-white dark:bg-slate-900 p-8 sm:p-10 rounded-3xl w-full max-w-sm border border-white/10 shadow-2xl relative">
+              <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tightest mb-6 text-indigo-600 text-center">Update Salary</h3>
+              <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest text-center mb-6">Modifying profile for: {showEditSalaryModal.name}</p>
+              <div className="space-y-4">
+                <FormInput label="New Base Salary (Rs.)" type="number" value={editSalaryVal} onChange={e => setEditSalaryVal(Number(e.target.value))} />
+                <FormInput label="New Tea Allowance (Rs.)" type="number" value={editTeaVal} onChange={e => setEditTeaVal(Number(e.target.value))} />
+                <div className="flex gap-3 mt-4">
+                  <button onClick={() => setShowEditSalaryModal(null)} className="flex-1 py-3 bg-slate-50 dark:bg-slate-800 rounded-xl font-black uppercase text-[9px] tracking-widest text-slate-400">Abort</button>
+                  <button onClick={handleUpdateSalary} className="flex-1 py-3 bg-indigo-600 text-white rounded-xl font-black uppercase text-[9px] tracking-widest shadow-lg active:scale-95 transition-all">Update</button>
+                </div>
+              </div>
            </div>
         </div>
       )}

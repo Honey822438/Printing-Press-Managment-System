@@ -29,6 +29,7 @@ export interface AttendanceRecord {
   duration: number; // calculated hours
   teaTakenCount: number; // 0, 1, or 2 based on OT tiers
   isOvertime: boolean;
+  isAbsent?: boolean;
 }
 
 export interface Employee {
