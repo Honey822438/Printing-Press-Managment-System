@@ -113,6 +113,36 @@ const App: React.FC = () => {
     initApp();
   }, []);
 
+  // Completion logic for Attendance auto-advance
+  const attendanceProgress = useMemo(() => {
+    const dayRecords = records.filter(r => r.dateKey === selectedDate);
+    // Count unique employees who have any record (Present or Absent) for this date
+    const markedEmpIds = new Set(dayRecords.map(r => r.employeeId));
+    return {
+      marked: markedEmpIds.size,
+      total: employees.length,
+      isComplete: employees.length > 0 && markedEmpIds.size === employees.length
+    };
+  }, [records, selectedDate, employees]);
+
+  // Trigger auto-advance to next day when attendance is fully marked
+  useEffect(() => {
+    if (activeTab === 'attendance' && attendanceProgress.isComplete) {
+       const timer = setTimeout(() => {
+         // Re-check condition before advancing to prevent race conditions during state updates
+         const dayRecords = records.filter(r => r.dateKey === selectedDate);
+         const markedEmpIds = new Set(dayRecords.map(r => r.employeeId));
+         
+         if (markedEmpIds.size === employees.length && employees.length > 0) {
+           const current = new Date(selectedDate);
+           current.setDate(current.getDate() + 1);
+           setSelectedDate(getDateKey(current.getTime()));
+         }
+       }, 800); // Small delay to allow Admin to see the final checkmark before jumping
+       return () => clearTimeout(timer);
+    }
+  }, [attendanceProgress.isComplete, activeTab, selectedDate, records, employees.length]);
+
   const handleUpdateSalary = async () => {
     if (!showEditSalaryModal) return;
     const updatedEmp: Employee = {
@@ -170,20 +200,10 @@ const App: React.FC = () => {
     const existing = records.find(r => r.employeeId === empId && r.dateKey === selectedDate);
     
     if (existing && existing.isAbsent) {
-      // If already marked absent, clear it (delete the record)
-      // This is the simplest way to toggle back to present state
-      await db.addRecord({ ...existing, isAbsent: false }); // Logic check: In our DB store, putting with same ID updates
-      // Actually we'll just delete the absence record so the user can log a normal shift
-      // However, keeping logic simple:
-      const updatedRecords = records.filter(r => r.id !== existing.id);
-      setRecords(updatedRecords);
-      // Delete from DB manually would be better but we only have put()
-      // Let's just update the flag
       const newRec = { ...existing, isAbsent: false, duration: 0 };
       await db.addRecord(newRec);
       setRecords(prev => prev.map(r => r.id === newRec.id ? newRec : r));
     } else {
-      // Mark as absent
       const newRecord: AttendanceRecord = { 
         id: `rec_${empId}_${selectedDate}`, 
         employeeId: empId, 
@@ -297,16 +317,21 @@ const App: React.FC = () => {
 
   const payrollStats = useMemo(() => {
     const stats: Record<string, any> = {};
+    const monthPrefix = selectedDate.substring(0, 7); // Extract YYYY-MM
+    
     employees.forEach(emp => {
       const dailyWage = emp.baseSalary / 30; 
       const otRatePerHour = dailyWage / 6;   
       const stdRatePerHour = dailyWage / 9;   
       stats[emp.id] = { totalHours: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, basicPay: 0, advancesTotal: 0 };
-      const empRecs = records.filter(r => r.employeeId === emp.id);
-      const empAdvs = advances.filter(a => a.employeeId === emp.id);
+      
+      // Filter records and advances for the current employee and current month prefix
+      const empRecs = records.filter(r => r.employeeId === emp.id && r.dateKey.startsWith(monthPrefix));
+      const empAdvs = advances.filter(a => a.employeeId === emp.id && a.date.startsWith(monthPrefix));
+      
       empAdvs.forEach(a => stats[emp.id].advancesTotal += a.amount);
       empRecs.forEach(r => {
-        if (r.isAbsent) return; // Skip calculation for absent records
+        if (r.isAbsent) return; 
 
         stats[emp.id].totalHours += r.duration;
         const ot = Math.max(0, r.duration - 9);
@@ -323,11 +348,13 @@ const App: React.FC = () => {
       });
     });
     return stats;
-  }, [employees, records, advances]);
+  }, [employees, records, advances, selectedDate]);
 
   const handleExportPayrollPDF = () => {
     const doc = new jsPDF('l', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
+    const monthYear = selectedDate.substring(0, 7);
+    
     doc.setFillColor('#4f46e5');
     doc.rect(0, 0, pageWidth, 40, 'F');
     doc.setFont('helvetica', 'bold');
@@ -335,7 +362,7 @@ const App: React.FC = () => {
     doc.setFontSize(24);
     doc.text('BOSS PRINT ENTERPRISE', 20, 25);
     doc.setFontSize(10);
-    doc.text(`PAYROLL SETTLEMENT LEDGER • PERIOD: ${selectedDate}`, 20, 33);
+    doc.text(`PAYROLL SETTLEMENT LEDGER • PERIOD: ${monthYear}`, 20, 33);
     
     let y = 55;
     doc.setFillColor('#f8fafc');
@@ -358,7 +385,6 @@ const App: React.FC = () => {
     
     employees.forEach((emp, index) => {
       const s = payrollStats[emp.id] || { basicPay: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
-      // Pro-rated earned base pay from attendance records
       const earnedBase = s.basicPay;
       const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
       if (index % 2 === 0) {
@@ -383,22 +409,26 @@ const App: React.FC = () => {
       y += 10;
       if (y > 180) { doc.addPage('a4', 'l'); y = 30; }
     });
-    doc.save(`Payroll_Master_${selectedDate}.pdf`);
+    doc.save(`Payroll_Master_${monthYear}.pdf`);
   };
 
   const handleExportAttendancePDF = (employeeId: string) => {
     const emp = employees.find(e => e.id === employeeId);
     if (!emp) return;
-    const empRecords = records.filter(r => r.employeeId === employeeId).sort((a,b) => b.dateKey.localeCompare(a.dateKey));
+    
+    // Filter records by Month and Year of the selectedDate
+    const monthPrefix = selectedDate.substring(0, 7);
+    const empRecords = records
+      .filter(r => r.employeeId === employeeId && r.dateKey.startsWith(monthPrefix))
+      .sort((a,b) => b.dateKey.localeCompare(a.dateKey));
+      
     const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0, totalHours: 0, totalOT: 0 };
-    // Pro-rated earned base pay from attendance records
     const earnedBase = s.basicPay;
     const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
     
     const doc = new jsPDF('p', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
     
-    // Header Style (Matching Master Payroll)
     doc.setFillColor('#4f46e5');
     doc.rect(0, 0, pageWidth, 50, 'F');
     doc.setFont('helvetica', 'bold');
@@ -406,9 +436,8 @@ const App: React.FC = () => {
     doc.setFontSize(22);
     doc.text('PERSONNEL PERFORMANCE LEDGER', 20, 22);
     doc.setFontSize(10);
-    doc.text(`BOSS PRINT ENTERPRISE • SYSTEM LOG v5.3`, 20, 30);
+    doc.text(`BOSS PRINT ENTERPRISE • LOG PERIOD: ${monthPrefix}`, 20, 30);
     
-    // Profile Identity Block
     doc.setFillColor('#4338ca');
     doc.rect(15, 38, pageWidth - 30, 25, 'F');
     doc.setTextColor('#ffffff');
@@ -422,7 +451,6 @@ const App: React.FC = () => {
     doc.text(emp.role.toUpperCase(), 80, 53);
     doc.text(`Rs. ${emp.baseSalary.toLocaleString()}/m`, 140, 53);
     
-    // Period Summary Statistics
     let y = 75;
     doc.setFillColor('#f8fafc');
     doc.roundedRect(15, y, pageWidth - 30, 35, 3, 3, 'F');
@@ -448,7 +476,6 @@ const App: React.FC = () => {
     doc.setTextColor('#059669');
     doc.text(`Rs. ${Math.round(net).toLocaleString()}`, 165, y + 22);
     
-    // Table Structure
     y = 125;
     doc.setFillColor('#1e293b');
     doc.rect(15, y - 7, pageWidth - 30, 10, 'F');
@@ -526,7 +553,7 @@ const App: React.FC = () => {
       }
     });
     
-    doc.save(`${emp.name}_Performance_Ledger.pdf`);
+    doc.save(`${emp.name}_Performance_Ledger_${monthPrefix}.pdf`);
     setShowAttendanceReportModal(false);
   };
 
@@ -792,9 +819,17 @@ const App: React.FC = () => {
                    </div>
                  )}
                  {activeTab === 'attendance' && (
-                    <button onClick={() => setShowAttendanceReportModal(true)} className="flex-1 md:flex-none justify-center bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
-                      <FileText size={16} /> Check Attendance Log
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+                       <div className="flex items-center gap-2 px-4 py-2 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 rounded-xl">
+                          <div className={`w-2 h-2 rounded-full ${attendanceProgress.isComplete ? 'bg-emerald-500' : 'bg-indigo-500 animate-pulse'}`}></div>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                             Log: {attendanceProgress.marked} / {attendanceProgress.total} Completed
+                          </span>
+                       </div>
+                       <button onClick={() => setShowAttendanceReportModal(true)} className="flex-1 sm:flex-none justify-center bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex items-center gap-2 hover:scale-105 transition-all">
+                         <FileText size={16} /> Attendance Log
+                       </button>
+                    </div>
                  )}
                  {activeTab === 'clients' && (
                    <div className="flex gap-2 w-full md:w-auto">
@@ -818,6 +853,7 @@ const App: React.FC = () => {
                         <Calendar size={16} />
                         <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="font-black text-xs uppercase bg-transparent outline-none cursor-pointer dark:text-white" />
                       </div>
+                      {/* FIXED: Changed current.getTime() to c.getTime() to fix "Cannot find name 'current'" error */}
                       <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()+1); setSelectedDate(getDateKey(c.getTime())); }} className="flex-1 md:flex-none p-3 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors rounded-lg flex justify-center"><ChevronRight size={18} /></button>
                    </div>
                  )}
@@ -975,7 +1011,6 @@ const App: React.FC = () => {
                     <tbody className="divide-y divide-slate-50 dark:divide-white/5">
                       {employees.map(emp => {
                         const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0 };
-                        // Source directly from earned basic pay output of existing logic
                         const earnedBase = s.basicPay;
                         const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
                         return (
