@@ -69,6 +69,7 @@ const App: React.FC = () => {
   const [showCashbookModal, setShowCashbookModal] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [showAttendanceReportModal, setShowAttendanceReportModal] = useState(false);
+  const [reportMonth, setReportMonth] = useState<string>(getDateKey().substring(0, 7));
   const [selectedOrderForPayment, setSelectedOrderForPayment] = useState<ClientOrder | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   
@@ -416,16 +417,41 @@ const App: React.FC = () => {
     const emp = employees.find(e => e.id === employeeId);
     if (!emp) return;
     
-    // Filter records by Month and Year of the selectedDate
-    const monthPrefix = selectedDate.substring(0, 7);
+    // 1. Filter records by the selected report month
+    const monthPrefix = reportMonth;
     const empRecords = records
       .filter(r => r.employeeId === employeeId && r.dateKey.startsWith(monthPrefix))
       .sort((a,b) => b.dateKey.localeCompare(a.dateKey));
       
-    const s = payrollStats[emp.id] || { basicPay: 0, otBonus: 0, teaBenefits: 0, advancesTotal: 0, totalHours: 0, totalOT: 0 };
+    // 2. Calculate local month-specific stats for report accuracy
+    const dailyWage = emp.baseSalary / 30; 
+    const otRatePerHour = dailyWage / 6;   
+    const stdRatePerHour = dailyWage / 9;   
+    const s = { totalHours: 0, totalOT: 0, otBonus: 0, teaBenefits: 0, basicPay: 0, advancesTotal: 0 };
+    
+    const empAdvs = advances.filter(a => a.employeeId === emp.id && a.date.startsWith(monthPrefix));
+    empAdvs.forEach(a => s.advancesTotal += a.amount);
+    
+    empRecords.forEach(r => {
+      if (r.isAbsent) return; 
+      s.totalHours += r.duration;
+      const ot = Math.max(0, r.duration - 9);
+      if (ot > 0) {
+        s.totalOT += ot;
+        s.otBonus += ot * otRatePerHour;
+        s.basicPay += dailyWage;
+        const eligibleTeas = Math.floor(ot / 4);
+        const unusedTeas = Math.max(0, eligibleTeas - (r.teaTakenCount || 0));
+        s.teaBenefits += (unusedTeas * emp.teaAllowance);
+      } else if (r.duration > 0) {
+        s.basicPay += (r.duration * stdRatePerHour);
+      }
+    });
+
     const earnedBase = s.basicPay;
     const net = earnedBase + s.otBonus + s.teaBenefits - s.advancesTotal;
     
+    // 3. Generate PDF Document
     const doc = new jsPDF('p', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
     
@@ -853,7 +879,6 @@ const App: React.FC = () => {
                         <Calendar size={16} />
                         <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="font-black text-xs uppercase bg-transparent outline-none cursor-pointer dark:text-white" />
                       </div>
-                      {/* FIXED: Changed current.getTime() to c.getTime() to fix "Cannot find name 'current'" error */}
                       <button onClick={() => { const c = new Date(selectedDate); c.setDate(c.getDate()+1); setSelectedDate(getDateKey(c.getTime())); }} className="flex-1 md:flex-none p-3 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors rounded-lg flex justify-center"><ChevronRight size={18} /></button>
                    </div>
                  )}
@@ -1162,16 +1187,31 @@ const App: React.FC = () => {
            <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl w-full max-w-md border border-white/10 shadow-2xl relative text-center">
               <button onClick={() => setShowAttendanceReportModal(false)} className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500"><X size={24}/></button>
               <h3 className="text-2xl font-black uppercase tracking-tightest mb-4">Export Log</h3>
-              <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px]">Select Personnel for PDF Retrieval</p>
-              <div className="space-y-4">
-                <select 
-                  className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs uppercase appearance-none cursor-pointer"
-                  onChange={(e) => handleExportAttendancePDF(e.target.value)}
-                  defaultValue=""
-                >
-                  <option value="" disabled>Choose Employee Profile...</option>
-                  {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                </select>
+              <p className="text-slate-400 font-bold mb-8 uppercase tracking-widest text-[9px]">Generate Month-End Performance Record</p>
+              
+              <div className="space-y-6">
+                <div className="space-y-2 text-left">
+                  <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3">1. Select Target Month</label>
+                  <input 
+                    type="month" 
+                    value={reportMonth} 
+                    onChange={(e) => setReportMonth(e.target.value)}
+                    className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs uppercase cursor-pointer focus:border-indigo-500 transition-colors"
+                  />
+                </div>
+
+                <div className="space-y-2 text-left">
+                  <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-3">2. Choose Personnel Profile</label>
+                  <select 
+                    className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-white/5 rounded-xl outline-none dark:text-white font-black text-xs uppercase appearance-none cursor-pointer focus:border-indigo-500 transition-colors"
+                    onChange={(e) => handleExportAttendancePDF(e.target.value)}
+                    defaultValue=""
+                  >
+                    <option value="" disabled>Select Operator...</option>
+                    {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                  </select>
+                </div>
+                
                 <div className="pt-4">
                    <button onClick={() => setShowAttendanceReportModal(false)} className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-indigo-500 transition-colors">Abort Process</button>
                 </div>
