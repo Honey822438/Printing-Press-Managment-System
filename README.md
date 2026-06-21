@@ -1,20 +1,109 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Salary Management System
 
-# Run and deploy your AI Studio app
+A full-stack employee management and salary system built with modern technologies.
 
-This contains everything you need to run your app locally.
+## Tech Stack
 
-View your app in AI Studio: https://ai.studio/apps/drive/1QHJkg969oZ0zFMVRywoXLGZnLgQd7cEE
+### Backend
+- Node.js
+- Express.js
+- MongoDB
+- Mongoose
+- JWT Authentication
 
-## Run Locally
+### Frontend
+- React 18
+- Vite
+- TypeScript
+- Tailwind CSS
+- Shadcn UI
+- Framer Motion
+- React Router
+- Axios
 
-**Prerequisites:**  Node.js
+## Features
 
+- Employee Management
+- Attendance Tracking
+- Salary Calculation
+- Advance Management
+- Cashbook
+- Client Management
+- Order Management
+- Reports
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Getting Started
+
+### Prerequisites
+
+- Node.js (v18 or later)
+- MongoDB (running locally or MongoDB Atlas)
+
+### Backend Setup
+
+1. Navigate to the backend directory:
+   ```bash
+   cd backend
+   ```
+
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+3. Create a `.env` file in the backend directory (already created, but you can update it):
+   ```
+   PORT=5000
+   MONGODB_URI=mongodb://localhost:27017/salary-system
+   JWT_SECRET=your_jwt_secret_key
+   ```
+
+4. Start the backend server:
+   ```bash
+   npm run dev
+   ```
+
+### Frontend Setup
+
+1. Navigate to the frontend directory:
+   ```bash
+   cd frontend
+   ```
+
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+3. Start the frontend development server:
+   ```bash
+   npm run dev
+   ```
+
+## Usage
+
+- Open your browser and go to `http://localhost:3000`
+- Login with default credentials:
+  - Username: `admin`
+  - Password: `admin123`
+
+## Project Structure
+
+```
+Salary-System/
+├── backend/
+│   ├── config/
+│   ├── controllers/
+│   ├── models/
+│   ├── routes/
+│   ├── middleware/
+│   ├── server.js
+│   └── package.json
+└── frontend/
+    ├── src/
+    │   ├── components/
+    │   ├── pages/
+    │   ├── context/
+    │   └── lib/
+    └── package.json
+```
